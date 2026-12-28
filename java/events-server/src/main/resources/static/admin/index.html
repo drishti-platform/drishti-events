@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE. -->
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drishti Events · admin</title>
+  <link rel="stylesheet" href="vendor/drishti-elements/4.1.1/drishti-elements.css">
+  <link rel="stylesheet" href="drishti_events-admin.css">
+  <script src="vendor/drishti-elements/4.1.1/drishti-elements.js" defer></script>
+  <script src="drishti_events-admin.js" defer></script>
+</head>
+<body>
+  <header class="dea-bar">
+    <strong>Drishti Events</strong>
+    <span id="dea-version" class="dea-muted"></span>
+    <span id="dea-status" class="dea-chip" role="status" aria-live="polite">…</span>
+    <span id="dea-counts" class="dea-muted"></span>
+    <span class="dea-grow"></span>
+    <button id="dea-signout" type="button" hidden>Sign out</button>
+  </header>
+
+  <section id="dea-signin" class="dea-panel" hidden>
+    <h1>Sign in</h1>
+    <p>Enter the admin key (the value of the environment variable named by <code>drishti.events.admin.key-env</code>).</p>
+    <form id="dea-signin-form">
+      <label>Admin key <input id="dea-key" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <span id="dea-signin-error" class="dea-error" role="alert"></span>
+    </form>
+  </section>
+
+  <main id="dea-main" hidden>
+    <nav class="dea-tabs" role="tablist">
+      <button role="tab" data-tab="connections" aria-selected="true">Connections</button>
+      <button role="tab" data-tab="topics" aria-selected="false">Topics</button>
+      <button role="tab" data-tab="rules" aria-selected="false">Rules</button>
+      <button role="tab" data-tab="tail" aria-selected="false">Live tail</button>
+      <button role="tab" data-tab="health" aria-selected="false">Health</button>
+    </nav>
+
+    <section data-panel="connections" class="dea-panel">
+      <div class="dea-actions">
+        <span id="dea-conn-selected" class="dea-muted">Pick a row to act on it.</span>
+        <button id="dea-close-one" type="button" disabled>Close this connection</button>
+        <button id="dea-close-person" type="button" disabled>Close all of this person's</button>
+      </div>
+      <div id="dea-grid-connections" class="dea-grid"></div>
+    </section>
+
+    <section data-panel="topics" class="dea-panel" hidden>
+      <div class="dea-actions">
+        <span id="dea-topic-selected" class="dea-muted">Pick a retained value to clear it.</span>
+        <button id="dea-clear" type="button" disabled>Clear this retained value</button>
+      </div>
+      <div id="dea-grid-topics" class="dea-grid"></div>
+    </section>
+
+    <section data-panel="rules" class="dea-panel" hidden>
+      <div class="dea-actions">
+        <span id="dea-rules-file" class="dea-muted"></span>
+        <button id="dea-reload" type="button">Reload from the file</button>
+        <span id="dea-rules-error" class="dea-error" role="alert"></span>
+      </div>
+      <div id="dea-grid-rules" class="dea-grid dea-grid-short"></div>
+      <h2>May this sign-in do this?</h2>
+      <form id="dea-test" class="dea-test">
+        <label>Kind <select id="dea-t-kind"><option value="person">person</option><option value="service">service</option></select></label>
+        <label>Name <input id="dea-t-subject" value="someone"></label>
+        <label>Roles <input id="dea-t-roles" placeholder="trader, sales-desk"></label>
+        <label>Groups <input id="dea-t-groups" placeholder="fx-desk"></label>
+        <label>Application <input id="dea-t-app" placeholder="blotter"></label>
+        <label>Action <select id="dea-t-action"><option>publish</option><option>subscribe</option></select></label>
+        <label>Topic <input id="dea-t-topic" value="me.ctx.instrument" required></label>
+        <button type="submit">Test</button>
+        <output id="dea-t-answer" role="status"></output>
+      </form>
+    </section>
+
+    <section data-panel="tail" class="dea-panel" hidden>
+      <div class="dea-actions">
+        <label>Filter <input id="dea-tail-pattern" placeholder="group.fx-desk.>"></label>
+        <button id="dea-tail-pause" type="button" aria-pressed="false">Pause</button>
+        <span class="dea-muted">Data is masked unless its topic is listed in admin.tail-show-data-topics; people are shown as a short hash.</span>
+      </div>
+      <div id="dea-grid-tail" class="dea-grid"></div>
+    </section>
+
+    <section data-panel="health" class="dea-panel" hidden>
+      <div id="dea-grid-health" class="dea-grid dea-grid-short"></div>
+    </section>
+  </main>
+  <footer class="dea-foot">Copyright © 2026 Ashutosh Sinha. All rights reserved.</footer>
+</body>
+</html>

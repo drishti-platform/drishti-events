@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE.
+# The settings of Drishti Events. Every setting and its default: docs/CONFIGURATION.md. Paths are absolute, built from two variables:
+# DRISHTI_EVENTS_HOME (the install folder, holding this config/ folder) and DRISHTI_EVENTS_DATA (the one folder the server writes to).
+# Secrets are never written here: a setting names the environment variable that holds each key.
+drishti:
+  events:
+    data-dir: ${DRISHTI_EVENTS_DATA}
+    rules-file: ${DRISHTI_EVENTS_HOME}/config/events-rules.yaml
+    allow-insecure: false            # true only for a demo on one machine (ws://); production uses wss:// at the server or a proxy
+    public:
+      port: 18500
+      address: 0.0.0.0
+      advertised-url: ""             # e.g. wss://events.example.org/events
+    admin:
+      port: 18501
+      address: 127.0.0.1
+      key-env: DRISHTI_EVENTS_ADMIN_KEY
+      tail-show-data-topics: []
+    oidc:
+      enabled: false                 # the recommended production sign-in: the host applications' identity provider
+      issuer: ""
+      audience: ""
+      jwks-uri: ""
+      roles-claim: roles
+      groups-claim: groups
+    tickets:
+      enabled: true
+      secret-env: DRISHTI_EVENTS_TICKET_SECRET
+    switches:
+      default-share: true
+      default-receive: true
+      locks: []                      # - {role: sales-desk, share-off: true, reason: "Sales desks do not broadcast context"}
+    apps: []                         # - {id: blotter, origins: ["https://blotter.example.org"], key-env: BLOTTER_EVENTS_KEY, realm: default}
+    services: []                     # - {name: run-notifier, key-env: RUN_NOTIFIER_EVENTS_KEY}
+# the log file and the PID file live in the data folder too (python tools/drishti_events.py stop reads the PID file)
+logging:
+  file:
+    name: ${DRISHTI_EVENTS_DATA}/logs/drishti-events.log
+spring:
+  pid:
+    file: ${DRISHTI_EVENTS_DATA}/drishti-events.pid

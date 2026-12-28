@@ -1,0 +1,180 @@
+<!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE. -->
+# Drishti Events: the operators' guide
+
+Install, configure, sign-in (OIDC first, tickets second), ports, health, metrics, the audit trail and the admin screen. Every setting is
+in [CONFIGURATION.md](CONFIGURATION.md); the protocol and the HTTP addresses are in [API.md](API.md).
+
+## 1. Install
+
+You need a JDK 25 and Python 3 (for the operator command; it uses the standard library only). No database, no broker.
+
+1. Put `drishti-events-<version>.jar`, the `config/` folder and `tools/drishti_events.py` in one install folder, and point
+   `DRISHTI_EVENTS_HOME` at it. A source checkout also works: build with `cd java && ./mvnw clean verify`; the command finds
+   `java/events-server/target/drishti-events-<version>.jar`.
+2. Choose the one folder the server writes to and point `DRISHTI_EVENTS_DATA` at it. It holds `audit/`, `logs/`, `switches/` and the
+   PID file; nothing is written anywhere else. Both variables must be absolute paths.
+3. Set the secrets as environment variables (never in a file of settings): the admin key (`DRISHTI_EVENTS_ADMIN_KEY`), the ticket
+   secret (`DRISHTI_EVENTS_TICKET_SECRET`, at least 32 characters), one key per application that mints tickets and one per service
+   publisher (their variable names are your choice, written in `config/application.yaml`).
+4. `python tools/drishti_events.py start`. It starts the server in the background (`-Xmx256m`), waits until `/health` answers `UP` and
+   prints the PID. `status`, `health` and `stop` follow; `stop` ends exactly the PID in `<data>/drishti-events.pid`.
+
+On Windows the same commands run with `py tools\drishti_events.py ...`; nothing else is needed (no .exe, no service wrapper).
+
+Without the command: `java -Xmx256m -jar drishti-events-<version>.jar --spring.config.additional-location=file:<home>/config/application.yaml`.
+
+## 2. Ports and addresses
+
+| Port | Setting | Serves | Bound to |
+|---|---|---|---|
+| 18500 public | `drishti.events.public.port` | `/events` (WebSocket), `/health`, `/api/v1/tickets`, `/api/v1/me/switches` | `0.0.0.0` (`public.address`) |
+| 18501 admin | `drishti.events.admin.port` | `/admin/` (the admin screen), `/admin/api/v1/*`, `/actuator/prometheus` | `127.0.0.1` (`admin.address`) |
+
+Each port answers only its own addresses (the admin port never serves `/events`, the public port never `/admin`). Behind a proxy that
+serves the server under a sub-path, set `drishti.events.base-path` (for example `/signals`). Set `public.advertised-url` to the address
+applications use (`wss://events.example.org/events`); it appears in the admin screen.
+
+**TLS.** Browsers on `https` pages need `wss://`. Terminate TLS at a proxy (forwarding `X-Forwarded-Proto: https`) or at the server
+(Spring Boot's `server.ssl.*`). A `ws://` connection is refused unless `drishti.events.allow-insecure=true`, which is for a demo on one
+machine only.
+
+## 3. Register the applications
+
+Every browser connection carries an `Origin`; it must be listed under exactly one application. The application's id becomes the `source`
+of every message it publishes (a browser cannot forge its origin). No wildcards.
+
+```yaml
+drishti:
+  events:
+    apps:
+      - id: blotter
+        origins: ["https://blotter.example.org"]
+        key-env: BLOTTER_EVENTS_KEY        # only if this application mints tickets (section 5)
+        realm: desk
+      - id: risk-card
+        origins: ["https://risk.example.org", "https://risk-uat.example.org"]
+```
+
+## 4. Sign-in with the host applications' identity provider (OIDC), the recommended way
+
+When the applications share one identity provider, their pages pass the person's access token (a JWT) in `hello` (or as the WebSocket
+sub-protocol `bearer.<base64url token>`). The server checks the signature against the provider's keys (JWKS), the issuer, the audience
+and the expiry, and reads the person, the roles and the groups from the claims you name.
+
+```yaml
+drishti:
+  events:
+    oidc:
+      enabled: true
+      issuer: https://login.example.org/realms/main
+      audience: drishti-events
+      jwks-uri: https://login.example.org/realms/main/protocol/openid-connect/certs   # or jwks-file: /abs/path/jwks.json (offline)
+      subject-claim: sub
+      roles-claim: realm_access.roles      # a dotted path reads a nested claim
+      groups-claim: groups                 # each group opens the channel group.<name>
+```
+
+Accepted algorithms: RS256/384/512, PS256/384/512, ES256/384/512; `none` and HMAC tokens from the provider are refused. Keys are re-read
+every `jwks-refresh-minutes` and when a token names an unknown key id (at most once a minute). Before a token expires the server asks the
+client for a fresh one (`auth need`); a connection whose token has expired is closed with 4401.
+
+## 5. Tickets, for applications with their own sign-in (and demos)
+
+An application that signs people in itself (Drishti's console, a demo) gets a ticket for its signed-in person from its **back end**, which
+holds the application key, and hands it to the page; the page signs in with it. Tickets live 5 minutes (`tickets.ttl-seconds`) and are
+signed with the ticket secret.
+
+```
+POST /api/v1/tickets            Authorization: Bearer <application key>
+{"user": "alice", "roles": ["trader"], "groups": ["fx-desk"]}
+→ {"token": "...", "expiresAt": 1794000300000}
+```
+
+The person's channel is keyed by the realm and the user id. Applications sharing a `realm` must agree on user ids: that is your statement
+as the operator, written in the configuration. A ticket is accepted only on a connection whose origin belongs to an application of the
+ticket's realm. The Java client has `EventsTickets` for this call.
+
+## 6. Service publishers
+
+A back-end service with no browser (for example "a run finished") connects with its key in `Authorization: Bearer <key>` at the WebSocket
+handshake, needs no Origin, and may only publish, to group topics its rule names (`service:<name>`). It has no channel of its own.
+
+```yaml
+    services:
+      - {name: run-notifier, key-env: RUN_NOTIFIER_EVENTS_KEY}
+```
+
+## 7. Rules
+
+`config/events-rules.yaml` is the one home of who may publish and subscribe what; first match wins, no match is refused. It is read at
+start, re-read when the file changes (every `rules-check-seconds`) or from the admin screen; a file that does not parse leaves the
+previous rules in force and shows the error in health. Check a file without a server: `python tools/drishti_events.py rules-check`.
+
+```yaml
+rules:
+  - topics: [me.ctx.>, group.*.ctx.>]
+    publish: [role:any]
+    subscribe: [role:any]
+    not: [role:sales-desk]   # excluded from both
+    retain: true             # a publish replaces the retained value of its topic and key
+    max_bytes: 4096          # lowers the 16 KB data limit
+```
+
+Group membership is checked before the rules (the token must carry the group), at every subscription and publish, and again for every
+open subscription when a token is refreshed or the rules are reloaded.
+
+## 8. The people's switches: SHARE and RECEIVE
+
+Each person has one pair for all applications, kept on the server (`<data>/switches/switches.jsonl`) so it follows them everywhere.
+SHARE off: the server refuses the person's publishes (`share.off`). RECEIVE off: nothing of the others reaches the person (the server's
+own switch notices still do); turned on again, delivery starts from that moment, with no replay of what was missed. Applications read and
+change the pair at `GET / PUT /api/v1/me/switches` with the person's token; every change is published to the person's applications on
+`me.drishti-events.switch`. Defaults and locks per role:
+
+```yaml
+    switches:
+      default-share: true
+      default-receive: true
+      locks:
+        - {role: sales-desk, share-off: true, reason: "Sales desks do not broadcast context"}
+```
+
+## 9. Health, metrics, logs and the audit trail
+
+- `GET /health` on the public port answers `{"status":"UP"}` (200) or `{"status":"DOWN"}` (503), nothing more. The admin port
+  (`/admin/api/v1/health`, the admin screen's Health tab, `python tools/drishti_events.py health`) gives each component in words:
+  transport, fan-out, tokens (JWKS age), rules, channels, switches, applications, audit. A missing identity provider or rules file is
+  DEGRADED, never a failed start.
+- Prometheus text at `http://127.0.0.1:18501/actuator/prometheus`: `drishti_events_connections`, `..._connections_app{app}`,
+  `..._frames_in_total`, `..._frames_out_total`, `..._publish_total{result}`, `..._connections_refused_total{reason}`,
+  `..._queue_depth`, `..._gaps_total`, `..._slow_closes_total`, `..._retained`, `..._channels`, `..._delivery_latency_seconds` (p50,
+  p95, p99), and the JVM's own (heap).
+- Logs: `<data>/logs/drishti-events.log`, one line per event; for JSON lines set Spring Boot's `logging.structured.format.file=ecs`.
+- Audit: `<data>/audit/audit-<yyyy-mm-dd>.jsonl` (UTC days): connect, close, refusals (origin, token, realm, rule, limit), tickets
+  minted, switch changes, rules reloaded, admin sign-in, tail opened, a connection closed or a value cleared by an admin. People appear as
+  a short hash. Never a payload, a token, a key or a ticket, in the audit or the logs.
+
+## 10. The admin screen
+
+Open `http://127.0.0.1:18501/admin/` on the server's machine (or through an SSH tunnel; the admin port binds to loopback unless you set
+`admin.address`). Sign in with the admin key; the server sets an HttpOnly, SameSite=Strict session cookie for `admin.session-minutes`.
+An OIDC token with the role `events.admin` (`admin.role`) in `Authorization: Bearer` also works for the admin API.
+
+| Tab | Shows | Actions |
+|---|---|---|
+| Connections | person, application, origin, sign-in kind, since, subscriptions, sent, queued, dropped, SHARE/RECEIVE, token expiry | close one; close all of a person's |
+| Topics | channel, topic, key, retained for, bytes, source, the channel's published count and subscribers | clear a retained value |
+| Rules | the rules in force, the file and when it was loaded, a tester: "may this sign-in publish or subscribe this topic?" with the matching rule | reload from the file |
+| Live tail | the newest messages: time, channel, topic, kind, source, bytes, receivers | pause; filter by pattern |
+| Health | each component in words | |
+
+The tail masks every message's data (`{"$masked": true, "reason": "tail"}`) unless its topic matches `admin.tail-show-data-topics`, and
+shows people only as a short hash; opening it is audited. The page loads only its own files (the Drishti Elements grid is vendored with
+the server; see `admin/vendor/VENDOR.md`), with a strict Content-Security-Policy and no inline script.
+
+## 11. Memory and limits
+
+The default heap is 256 MB. Messages live only in memory: per channel a replay ring of 256 messages or 2 minutes, at most 200 retained
+values, and per connection a queue of at most 500 frames or 1 MB. The limits (frame 64 KB, data 16 KB, 20 publishes a second with a burst
+of 40, 50 subscriptions, 20 connections per person, 5,000 per server, topics of at most 128 characters and 8 segments) are all settings.
+A restart forgets every value; clients resume from their retained values.

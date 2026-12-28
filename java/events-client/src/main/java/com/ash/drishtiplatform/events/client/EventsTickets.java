@@ -1,0 +1,90 @@
+/*
+ * Drishti Events · signals between the applications of one person or one group.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.events.client;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+/**
+ * Mints a ticket for a signed-in person on behalf of an application (its back end holds the application key). The ticket goes to the
+ * person's browser, which signs in with it; it is never put in an address.
+ */
+public final class EventsTickets {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final URI base;
+    private final String appKey;
+    private final HttpClient http;
+
+    /** A ticket. @param token the token @param expiresAt ms */
+    public record Ticket(String token, long expiresAt) {
+    }
+
+    /**
+     * @param base the server's public address, for example https://events.example.org (the ticket address is base + /api/v1/tickets)
+     * @param appKey the application key (read it from the environment; never log it)
+     */
+    public EventsTickets(URI base, String appKey) {
+        this.base = base;
+        this.appKey = appKey;
+        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    }
+
+    /**
+     * @param user the person's id in the application's realm
+     * @param roles roles
+     * @param groups groups
+     * @return the ticket
+     * @throws EventsException when refused or unreachable (within 2 s)
+     */
+    public Ticket mint(String user, Collection<String> roles, Collection<String> groups) {
+        ObjectNode body = JSON.createObjectNode().put("user", user);
+        roles.forEach(body.putArray("roles")::add);
+        groups.forEach(body.putArray("groups")::add);
+        String path = base.getPath() == null || base.getPath().isEmpty() ? "" : base.getPath().replaceAll("/$", "");
+        HttpRequest r = HttpRequest.newBuilder(base.resolve(path + "/api/v1/tickets")).timeout(Duration.ofSeconds(2))
+                .header("Authorization", "Bearer " + appKey).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+        try {
+            HttpResponse<String> res = http.send(r, HttpResponse.BodyHandlers.ofString());
+            JsonNode n = JSON.readTree(res.body());
+            if (res.statusCode() != 200) {
+                throw new EventsException("ticket", n.path("error").asText("refused (" + res.statusCode() + ")"), res.statusCode() >= 500);
+            }
+            return new Ticket(n.path("token").asText(), n.path("expiresAt").asLong());
+        } catch (IOException e) {
+            throw new EventsException("unreachable", "the events server cannot be reached: " + e.getMessage(), true);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new EventsException("interrupted", "interrupted", true);
+        }
+    }
+
+    /** @return a ticket for a person with no roles or groups */
+    Ticket mint(String user) {
+        return mint(user, List.of(), List.of());
+    }
+}

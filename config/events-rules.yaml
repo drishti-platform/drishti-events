@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE.
+# Who may publish and subscribe which topics. First match wins; no match is refused (forbidden). Topics begin with me. (the person's
+# own channel) or group.<name>. (group.*. in a rule: any group the person belongs to). Who: role:any (any signed-in person),
+# role:<name>, app:<id>, service:<name>; not: excludes. retain: whether a publish replaces the topic's retained value (default true);
+# max_bytes lowers the data limit. Reloaded when the file changes (the previous rules stay if it does not parse).
+rules:
+  - topics: [me.ctx.>, group.*.ctx.>]      # context: the instrument, counterparty, book, trade, as-of date, filter a person picked
+    publish: [role:any]
+    subscribe: [role:any]
+    retain: true
+    max_bytes: 4096
+  - topics: group.*.run.>                  # notices from service publishers, for example "run finished"
+    publish: [service:run-notifier]
+    subscribe: [role:any]
+    retain: false

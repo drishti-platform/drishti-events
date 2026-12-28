@@ -1,0 +1,76 @@
+<!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE. -->
+# Configuration
+
+Every setting of Drishti Events. This document is generated from the server's settings classes (`python tools/drishti_events.py config-doc`); a test fails when it is stale, so it is always complete.
+
+Settings come from `config/application.yaml` (the file named by `--spring.config.additional-location`), Java system properties (`-Ddrishti.events.public.port=18500`) or environment variables (the last column). Secrets are never settings: a setting names the environment variable that holds the secret (`...key-env`, `...secret-env`).
+
+| Setting | Type | Default | Meaning | Environment variable |
+|---|---|---|---|---|
+| `drishti.events.data-dir` | string | (empty) | The one folder the server writes to (audit, logs, the PID file, the people's switches). Must be an absolute path. | `DRISHTI_EVENTS_DATADIR` |
+| `drishti.events.rules-file` | string | (empty) | The rules file (absolute path): who may publish and subscribe which topics. Read at start, on reload and when the file changes. | `DRISHTI_EVENTS_RULESFILE` |
+| `drishti.events.rules-check-seconds` | int | `10` | Seconds between checks of the rules file's time; a changed file is reloaded (the previous rules stay if it does not parse). 0: only the admin reload. | `DRISHTI_EVENTS_RULESCHECKSECONDS` |
+| `drishti.events.allow-insecure` | boolean | `false` | Allow ws:// (no TLS) connections. Only for demos and tests on one machine; production uses wss:// at the server or a proxy. | `DRISHTI_EVENTS_ALLOWINSECURE` |
+| `drishti.events.allow-missing-origin` | boolean | `false` | Allow a browser-less connection with no Origin header to sign in with a person's token (the conformance runner, tests). Off in production: a missing Origin is then allowed only with a service key. | `DRISHTI_EVENTS_ALLOWMISSINGORIGIN` |
+| `drishti.events.base-path` | string | (empty) | A URL path prefix for every address (for a proxy that serves the server under a sub-path), for example /signals. Empty: none. | `DRISHTI_EVENTS_BASEPATH` |
+| `drishti.events.public.port` | int | `18500` | The public port: /events, /health, /api/v1/*. | `DRISHTI_EVENTS_PUBLIC_PORT` |
+| `drishti.events.public.address` | string | `0.0.0.0` | The address the public port binds to. | `DRISHTI_EVENTS_PUBLIC_ADDRESS` |
+| `drishti.events.public.advertised-url` | string | (empty) | The address applications use to reach the server (shown in the admin screen and the start log), for example wss://events.example.org/events. Empty: built from the machine's real host name. | `DRISHTI_EVENTS_PUBLIC_ADVERTISEDURL` |
+| `drishti.events.admin.port` | int | `18501` | The admin port: /admin, /admin/api/v1/*, /actuator/prometheus. | `DRISHTI_EVENTS_ADMIN_PORT` |
+| `drishti.events.admin.address` | string | `127.0.0.1` | The address the admin port binds to; loopback unless an operator opens it on purpose. | `DRISHTI_EVENTS_ADMIN_ADDRESS` |
+| `drishti.events.admin.key-env` | string | `DRISHTI_EVENTS_ADMIN_KEY` | The NAME of the environment variable holding the admin key (never the key itself). Unset variable: key sign-in is off. | `DRISHTI_EVENTS_ADMIN_KEYENV` |
+| `drishti.events.admin.role` | string | `events.admin` | The role an OIDC token needs to use the admin screen. | `DRISHTI_EVENTS_ADMIN_ROLE` |
+| `drishti.events.admin.session-minutes` | int | `480` | Minutes an admin session cookie lives. | `DRISHTI_EVENTS_ADMIN_SESSIONMINUTES` |
+| `drishti.events.admin.tail-size` | int | `500` | Messages kept for the live tail (newest first). | `DRISHTI_EVENTS_ADMIN_TAILSIZE` |
+| `drishti.events.admin.tail-show-data-topics` | list of string | (empty) | Topic patterns whose data an admin may unmask in the live tail; every other message shows its data masked. | `DRISHTI_EVENTS_ADMIN_TAILSHOWDATATOPICS` |
+| `drishti.events.protocol.heartbeat-ms` | int | `15000` | The heartbeat the server asks of clients (welcome.heartbeatMs). | `DRISHTI_EVENTS_PROTOCOL_HEARTBEATMS` |
+| `drishti.events.protocol.hello-timeout-ms` | int | `5000` | A connection that has not sent hello within this many milliseconds is closed (4408). | `DRISHTI_EVENTS_PROTOCOL_HELLOTIMEOUTMS` |
+| `drishti.events.protocol.auth-need-seconds` | int | `30` | Seconds before a token expires when the server asks the client for a fresh one (auth need). | `DRISHTI_EVENTS_PROTOCOL_AUTHNEEDSECONDS` |
+| `drishti.events.protocol.idle-timeout-ms` | int | `60000` | A connection that receives nothing (not even its own pings answered) for this many milliseconds is closed by the container. | `DRISHTI_EVENTS_PROTOCOL_IDLETIMEOUTMS` |
+| `drishti.events.limits.frame-bytes` | int | `65536` | The largest frame a client may send, in bytes (welcome.limits.frameBytes). | `DRISHTI_EVENTS_LIMITS_FRAMEBYTES` |
+| `drishti.events.limits.data-bytes` | int | `16384` | The largest data of one message, in bytes of JSON; a rule may lower it. | `DRISHTI_EVENTS_LIMITS_DATABYTES` |
+| `drishti.events.limits.meta-bytes` | int | `1024` | The largest meta of one message, in bytes of JSON. | `DRISHTI_EVENTS_LIMITS_METABYTES` |
+| `drishti.events.limits.publish-per-second` | int | `20` | Publishes a second per connection (welcome.limits.publishPerSecond). | `DRISHTI_EVENTS_LIMITS_PUBLISHPERSECOND` |
+| `drishti.events.limits.publish-burst` | int | `40` | Publishes allowed at once above the rate before limit.rate. | `DRISHTI_EVENTS_LIMITS_PUBLISHBURST` |
+| `drishti.events.limits.refused-before-close` | int | `40` | Refused publishes in a row after which the connection is closed (4429). | `DRISHTI_EVENTS_LIMITS_REFUSEDBEFORECLOSE` |
+| `drishti.events.limits.subs` | int | `50` | Subscriptions per connection (welcome.limits.subs). | `DRISHTI_EVENTS_LIMITS_SUBS` |
+| `drishti.events.limits.connections-per-person` | int | `20` | Open connections per person. | `DRISHTI_EVENTS_LIMITS_CONNECTIONSPERPERSON` |
+| `drishti.events.limits.connections` | int | `5000` | Open connections per server. | `DRISHTI_EVENTS_LIMITS_CONNECTIONS` |
+| `drishti.events.limits.retained-per-channel` | int | `200` | Retained values per channel; the oldest is dropped when a new topic would pass it. | `DRISHTI_EVENTS_LIMITS_RETAINEDPERCHANNEL` |
+| `drishti.events.limits.topic-length` | int | `128` | The longest topic, in characters. | `DRISHTI_EVENTS_LIMITS_TOPICLENGTH` |
+| `drishti.events.limits.topic-segments` | int | `8` | The most segments in a topic. | `DRISHTI_EVENTS_LIMITS_TOPICSEGMENTS` |
+| `drishti.events.limits.queue-frames` | int | `500` | Frames waiting for one connection before the newest value per (topic, key) replaces the older and then the oldest leave (a gap). | `DRISHTI_EVENTS_LIMITS_QUEUEFRAMES` |
+| `drishti.events.limits.queue-bytes` | int | `1048576` | Bytes waiting for one connection (same rule as queue-frames). | `DRISHTI_EVENTS_LIMITS_QUEUEBYTES` |
+| `drishti.events.limits.slow-close-ms` | int | `30000` | A connection that takes nothing for this many milliseconds while frames wait is closed (bye slow). | `DRISHTI_EVENTS_LIMITS_SLOWCLOSEMS` |
+| `drishti.events.delivery.ring-size` | int | `256` | Messages kept per channel for replay and resume. | `DRISHTI_EVENTS_DELIVERY_RINGSIZE` |
+| `drishti.events.delivery.ring-ms` | int | `120000` | Milliseconds a message stays in the replay window (whichever of size and age is smaller). | `DRISHTI_EVENTS_DELIVERY_RINGMS` |
+| `drishti.events.delivery.dedupe-ms` | int | `120000` | Milliseconds a publish id is remembered: a publish seen again is acknowledged and not published twice. | `DRISHTI_EVENTS_DELIVERY_DEDUPEMS` |
+| `drishti.events.delivery.retain-idle-minutes` | int | `480` | Minutes a channel and its retained values are kept after the last connection that could use it has gone. | `DRISHTI_EVENTS_DELIVERY_RETAINIDLEMINUTES` |
+| `drishti.events.delivery.session-minutes` | int | `10` | Minutes a session id stays known for resume (welcome.resumed). | `DRISHTI_EVENTS_DELIVERY_SESSIONMINUTES` |
+| `drishti.events.oidc.enabled` | boolean | `false` | Accept OIDC / JWT access tokens. | `DRISHTI_EVENTS_OIDC_ENABLED` |
+| `drishti.events.oidc.issuer` | string | (empty) | The expected iss claim. | `DRISHTI_EVENTS_OIDC_ISSUER` |
+| `drishti.events.oidc.audience` | string | (empty) | The expected aud claim (one of the token's audiences). Empty: not checked. | `DRISHTI_EVENTS_OIDC_AUDIENCE` |
+| `drishti.events.oidc.jwks-uri` | string | (empty) | The identity provider's JWKS address (https). One of jwks-uri and jwks-file. | `DRISHTI_EVENTS_OIDC_JWKSURI` |
+| `drishti.events.oidc.jwks-file` | string | (empty) | A JWKS file (absolute path), for an offline site or tests. | `DRISHTI_EVENTS_OIDC_JWKSFILE` |
+| `drishti.events.oidc.subject-claim` | string | `sub` | The claim naming the person. | `DRISHTI_EVENTS_OIDC_SUBJECTCLAIM` |
+| `drishti.events.oidc.roles-claim` | string | `roles` | The claim holding the roles (a list or a space-separated string; a dotted path such as realm_access.roles reads nested claims). | `DRISHTI_EVENTS_OIDC_ROLESCLAIM` |
+| `drishti.events.oidc.groups-claim` | string | `groups` | The claim holding the groups (same forms as roles). | `DRISHTI_EVENTS_OIDC_GROUPSCLAIM` |
+| `drishti.events.oidc.leeway-seconds` | int | `30` | Seconds of clock difference allowed on exp and nbf. | `DRISHTI_EVENTS_OIDC_LEEWAYSECONDS` |
+| `drishti.events.oidc.jwks-refresh-minutes` | int | `60` | Minutes between JWKS refreshes; an unknown key id also refreshes (at most once a minute). | `DRISHTI_EVENTS_OIDC_JWKSREFRESHMINUTES` |
+| `drishti.events.tickets.enabled` | boolean | `true` | Accept tickets and serve POST /api/v1/tickets. | `DRISHTI_EVENTS_TICKETS_ENABLED` |
+| `drishti.events.tickets.secret-env` | string | `DRISHTI_EVENTS_TICKET_SECRET` | The NAME of the environment variable holding the ticket signing secret (at least 32 characters). Unset: a random secret for this run (tickets end with the run). | `DRISHTI_EVENTS_TICKETS_SECRETENV` |
+| `drishti.events.tickets.ttl-seconds` | int | `300` | Seconds a ticket is valid. | `DRISHTI_EVENTS_TICKETS_TTLSECONDS` |
+| `drishti.events.switches.default-share` | boolean | `true` | SHARE for a person who never chose. | `DRISHTI_EVENTS_SWITCHES_DEFAULTSHARE` |
+| `drishti.events.switches.default-receive` | boolean | `true` | RECEIVE for a person who never chose. | `DRISHTI_EVENTS_SWITCHES_DEFAULTRECEIVE` |
+| `drishti.events.switches.locks[].role` | string | (empty) | The role the lock applies to. | `DRISHTI_EVENTS_SWITCHES_LOCKS_0_ROLE` |
+| `drishti.events.switches.locks[].share-off` | boolean | `false` | Hold SHARE off. | `DRISHTI_EVENTS_SWITCHES_LOCKS_0_SHAREOFF` |
+| `drishti.events.switches.locks[].receive-off` | boolean | `false` | Hold RECEIVE off. | `DRISHTI_EVENTS_SWITCHES_LOCKS_0_RECEIVEOFF` |
+| `drishti.events.switches.locks[].reason` | string | (empty) | The words the person sees. | `DRISHTI_EVENTS_SWITCHES_LOCKS_0_REASON` |
+| `drishti.events.apps[].id` | string | (empty) | The application id: stamped as source on its messages. | `DRISHTI_EVENTS_APPS_0_ID` |
+| `drishti.events.apps[].origins` | list of string | (empty) | The exact origins of the application's pages (scheme://host[:port]); no wildcards. | `DRISHTI_EVENTS_APPS_0_ORIGINS` |
+| `drishti.events.apps[].key-env` | string | (empty) | The NAME of the environment variable holding the application key (mints tickets). Empty: the application cannot mint tickets. | `DRISHTI_EVENTS_APPS_0_KEYENV` |
+| `drishti.events.apps[].realm` | string | `default` | The ticket realm: applications sharing a realm agree on their user ids (the operator's statement). Tickets are accepted only from an application of the same realm. | `DRISHTI_EVENTS_APPS_0_REALM` |
+| `drishti.events.services[].name` | string | (empty) | The service name: stamped as source; rules name it service:<name>. | `DRISHTI_EVENTS_SERVICES_0_NAME` |
+| `drishti.events.services[].key-env` | string | (empty) | The NAME of the environment variable holding the service key. | `DRISHTI_EVENTS_SERVICES_0_KEYENV` |
+
+Lists (`apps`, `services`, `switches.locks`, `admin.tail-show-data-topics`) are written in YAML as lists; an environment variable addresses one item by its index, for example `DRISHTI_EVENTS_APPS_0_ID`.

@@ -1,0 +1,162 @@
+/*
+ * Drishti Events · signals between the applications of one person or one group.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.events.config;
+
+import java.util.List;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.boot.context.properties.bind.Name;
+
+/**
+ * Every setting of Drishti Events, under {@code drishti.events.*}. docs/CONFIGURATION.md is generated from this class
+ * ({@link ConfigDoc}); a test fails when the document is stale.
+ */
+@ConfigurationProperties("drishti.events")
+public record EventsProperties(
+        @Doc("The one folder the server writes to (audit, logs, the PID file, the people's switches). Must be an absolute path.")
+        @DefaultValue("") String dataDir,
+        @Doc("The rules file (absolute path): who may publish and subscribe which topics. Read at start, on reload and when the file changes.")
+        @DefaultValue("") String rulesFile,
+        @Doc("Seconds between checks of the rules file's time; a changed file is reloaded (the previous rules stay if it does not parse). 0: only the admin reload.")
+        @DefaultValue("10") int rulesCheckSeconds,
+        @Doc("Allow ws:// (no TLS) connections. Only for demos and tests on one machine; production uses wss:// at the server or a proxy.")
+        @DefaultValue("false") boolean allowInsecure,
+        @Doc("Allow a browser-less connection with no Origin header to sign in with a person's token (the conformance runner, tests). Off in production: a missing Origin is then allowed only with a service key.")
+        @DefaultValue("false") boolean allowMissingOrigin,
+        @Doc("A URL path prefix for every address (for a proxy that serves the server under a sub-path), for example /signals. Empty: none.")
+        @DefaultValue("") String basePath,
+        @Doc("The public listener.") @Name("public") @DefaultValue Listener publicListener,
+        @Doc("The admin listener and screen.") @DefaultValue Admin admin,
+        @Doc("Protocol timings.") @DefaultValue Protocol protocol,
+        @Doc("Limits per connection, person and server.") @DefaultValue Limits limits,
+        @Doc("Delivery: replay window, idempotency window, retained values.") @DefaultValue Delivery delivery,
+        @Doc("Sign-in with the host applications' identity provider (OIDC / JWT). The recommended production mode.") @DefaultValue Oidc oidc,
+        @Doc("Tickets minted by an application's back end for its signed-in person (for applications with their own sign-in, and demos).") @DefaultValue Tickets tickets,
+        @Doc("The people's SHARE and RECEIVE switches: defaults and locks per role.") @DefaultValue Switches switches,
+        @Doc("The registered applications: an Origin header must belong to one of them.") @DefaultValue List<App> apps,
+        @Doc("Service publishers (no browser): they sign in with a key at the handshake and only publish.") @DefaultValue List<Service> services) {
+
+    /** The public listener (WebSocket, tickets, switches, health). */
+    public record Listener(
+            @Doc("The public port: /events, /health, /api/v1/*.") @DefaultValue("18500") int port,
+            @Doc("The address the public port binds to.") @DefaultValue("0.0.0.0") String address,
+            @Doc("The address applications use to reach the server (shown in the admin screen and the start log), for example wss://events.example.org/events. Empty: built from the machine's real host name.")
+            @DefaultValue("") String advertisedUrl) {
+    }
+
+    /** The admin listener. */
+    public record Admin(
+            @Doc("The admin port: /admin, /admin/api/v1/*, /actuator/prometheus.") @DefaultValue("18501") int port,
+            @Doc("The address the admin port binds to; loopback unless an operator opens it on purpose.") @DefaultValue("127.0.0.1") String address,
+            @Doc("The NAME of the environment variable holding the admin key (never the key itself). Unset variable: key sign-in is off.")
+            @DefaultValue("DRISHTI_EVENTS_ADMIN_KEY") String keyEnv,
+            @Doc("The role an OIDC token needs to use the admin screen.") @DefaultValue("events.admin") String role,
+            @Doc("Minutes an admin session cookie lives.") @DefaultValue("480") int sessionMinutes,
+            @Doc("Messages kept for the live tail (newest first).") @DefaultValue("500") int tailSize,
+            @Doc("Topic patterns whose data an admin may unmask in the live tail; every other message shows its data masked.")
+            @DefaultValue List<String> tailShowDataTopics) {
+    }
+
+    /** Protocol timings. */
+    public record Protocol(
+            @Doc("The heartbeat the server asks of clients (welcome.heartbeatMs).") @DefaultValue("15000") int heartbeatMs,
+            @Doc("A connection that has not sent hello within this many milliseconds is closed (4408).") @DefaultValue("5000") int helloTimeoutMs,
+            @Doc("Seconds before a token expires when the server asks the client for a fresh one (auth need).") @DefaultValue("30") int authNeedSeconds,
+            @Doc("A connection that receives nothing (not even its own pings answered) for this many milliseconds is closed by the container.") @DefaultValue("60000") int idleTimeoutMs) {
+    }
+
+    /** Limits. */
+    public record Limits(
+            @Doc("The largest frame a client may send, in bytes (welcome.limits.frameBytes).") @DefaultValue("65536") int frameBytes,
+            @Doc("The largest data of one message, in bytes of JSON; a rule may lower it.") @DefaultValue("16384") int dataBytes,
+            @Doc("The largest meta of one message, in bytes of JSON.") @DefaultValue("1024") int metaBytes,
+            @Doc("Publishes a second per connection (welcome.limits.publishPerSecond).") @DefaultValue("20") int publishPerSecond,
+            @Doc("Publishes allowed at once above the rate before limit.rate.") @DefaultValue("40") int publishBurst,
+            @Doc("Refused publishes in a row after which the connection is closed (4429).") @DefaultValue("40") int refusedBeforeClose,
+            @Doc("Subscriptions per connection (welcome.limits.subs).") @DefaultValue("50") int subs,
+            @Doc("Open connections per person.") @DefaultValue("20") int connectionsPerPerson,
+            @Doc("Open connections per server.") @DefaultValue("5000") int connections,
+            @Doc("Retained values per channel; the oldest is dropped when a new topic would pass it.") @DefaultValue("200") int retainedPerChannel,
+            @Doc("The longest topic, in characters.") @DefaultValue("128") int topicLength,
+            @Doc("The most segments in a topic.") @DefaultValue("8") int topicSegments,
+            @Doc("Frames waiting for one connection before the newest value per (topic, key) replaces the older and then the oldest leave (a gap).") @DefaultValue("500") int queueFrames,
+            @Doc("Bytes waiting for one connection (same rule as queue-frames).") @DefaultValue("1048576") int queueBytes,
+            @Doc("A connection that takes nothing for this many milliseconds while frames wait is closed (bye slow).") @DefaultValue("30000") int slowCloseMs) {
+    }
+
+    /** Delivery. */
+    public record Delivery(
+            @Doc("Messages kept per channel for replay and resume.") @DefaultValue("256") int ringSize,
+            @Doc("Milliseconds a message stays in the replay window (whichever of size and age is smaller).") @DefaultValue("120000") int ringMs,
+            @Doc("Milliseconds a publish id is remembered: a publish seen again is acknowledged and not published twice.") @DefaultValue("120000") int dedupeMs,
+            @Doc("Minutes a channel and its retained values are kept after the last connection that could use it has gone.") @DefaultValue("480") int retainIdleMinutes,
+            @Doc("Minutes a session id stays known for resume (welcome.resumed).") @DefaultValue("10") int sessionMinutes) {
+    }
+
+    /** OIDC. */
+    public record Oidc(
+            @Doc("Accept OIDC / JWT access tokens.") @DefaultValue("false") boolean enabled,
+            @Doc("The expected iss claim.") @DefaultValue("") String issuer,
+            @Doc("The expected aud claim (one of the token's audiences). Empty: not checked.") @DefaultValue("") String audience,
+            @Doc("The identity provider's JWKS address (https). One of jwks-uri and jwks-file.") @DefaultValue("") String jwksUri,
+            @Doc("A JWKS file (absolute path), for an offline site or tests.") @DefaultValue("") String jwksFile,
+            @Doc("The claim naming the person.") @DefaultValue("sub") String subjectClaim,
+            @Doc("The claim holding the roles (a list or a space-separated string; a dotted path such as realm_access.roles reads nested claims).") @DefaultValue("roles") String rolesClaim,
+            @Doc("The claim holding the groups (same forms as roles).") @DefaultValue("groups") String groupsClaim,
+            @Doc("Seconds of clock difference allowed on exp and nbf.") @DefaultValue("30") int leewaySeconds,
+            @Doc("Minutes between JWKS refreshes; an unknown key id also refreshes (at most once a minute).") @DefaultValue("60") int jwksRefreshMinutes) {
+    }
+
+    /** Tickets. */
+    public record Tickets(
+            @Doc("Accept tickets and serve POST /api/v1/tickets.") @DefaultValue("true") boolean enabled,
+            @Doc("The NAME of the environment variable holding the ticket signing secret (at least 32 characters). Unset: a random secret for this run (tickets end with the run).")
+            @DefaultValue("DRISHTI_EVENTS_TICKET_SECRET") String secretEnv,
+            @Doc("Seconds a ticket is valid.") @DefaultValue("300") int ttlSeconds) {
+    }
+
+    /** The people's switches. */
+    public record Switches(
+            @Doc("SHARE for a person who never chose.") @DefaultValue("true") boolean defaultShare,
+            @Doc("RECEIVE for a person who never chose.") @DefaultValue("true") boolean defaultReceive,
+            @Doc("Locks per role: a person with the role has the switch held off and sees the reason.") @DefaultValue List<Lock> locks) {
+    }
+
+    /** A lock of a switch for a role. */
+    public record Lock(
+            @Doc("The role the lock applies to.") @DefaultValue("") String role,
+            @Doc("Hold SHARE off.") @DefaultValue("false") boolean shareOff,
+            @Doc("Hold RECEIVE off.") @DefaultValue("false") boolean receiveOff,
+            @Doc("The words the person sees.") @DefaultValue("") String reason) {
+    }
+
+    /** A registered application. */
+    public record App(
+            @Doc("The application id: stamped as source on its messages.") @DefaultValue("") String id,
+            @Doc("The exact origins of the application's pages (scheme://host[:port]); no wildcards.") @DefaultValue List<String> origins,
+            @Doc("The NAME of the environment variable holding the application key (mints tickets). Empty: the application cannot mint tickets.")
+            @DefaultValue("") String keyEnv,
+            @Doc("The ticket realm: applications sharing a realm agree on their user ids (the operator's statement). Tickets are accepted only from an application of the same realm.")
+            @DefaultValue("default") String realm) {
+    }
+
+    /** A service publisher. */
+    public record Service(
+            @Doc("The service name: stamped as source; rules name it service:<name>.") @DefaultValue("") String name,
+            @Doc("The NAME of the environment variable holding the service key.") @DefaultValue("") String keyEnv) {
+    }
+}

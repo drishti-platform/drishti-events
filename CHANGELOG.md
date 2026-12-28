@@ -1,0 +1,28 @@
+<!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE. -->
+# Changelog
+
+## Unreleased (0.1.0)
+
+The first version: a standalone server for signals between the applications of one person or one group.
+
+- **Applications of one person tell each other what the person is doing.** A WebSocket at `/events` speaking the Drishti Elements
+  events contract v1: publish, subscribe, retained values, replay after a reconnect, idempotent publishes, a hybrid logical clock.
+- **No topic reaches another person.** Topics `me.*` live on the signed-in person's own channel, keyed by the person; `group.<name>.*`
+  only on a group's channel, for its members; anything else is refused.
+- **The server names the sender.** Every message's `source` is the publishing application (from its registered origin) or service.
+- **Sign in with the host applications' identity provider.** OIDC / JWT access tokens checked against the provider's keys (RS, PS, ES),
+  issuer, audience and expiry; roles and groups from configured claims; a fresh token asked before expiry.
+- **Tickets for applications with their own sign-in.** `POST /api/v1/tickets` with an application key; realms keep user ids apart.
+- **Service publishers.** A back end publishes to group topics with a key, without a browser.
+- **SHARE and RECEIVE switches per person, enforced by the server.** One pair for all applications, remembered on the server, changed
+  at `/api/v1/me/switches`, announced to the person's applications; an administrator's default and locks per role with a reason.
+- **Rules in one file.** Who may publish and subscribe which topics, first match wins, reloaded when the file changes.
+- **Limits.** Frame and data size, publish rate, subscriptions, connections per person and server, retained values, topic shape; a slow
+  client gets its newest values first and a `gap` for what it missed, and never delays the others.
+- **Health, metrics and audit.** `health()` on every component, `/health` up or down, Prometheus metrics on the admin port, an audit
+  trail in JSON lines with no payload, token, key or ticket.
+- **A minimal admin screen of its own.** Connections, topics, rules with a tester, a live tail with data masked, health; vendored
+  Drishti Elements grids, no CDN, no inline script.
+- **A Java client library without Spring.** `drishti-events-client`: connect, subscribe, publish, reconnect with resume, tickets.
+- **One settings document.** `docs/CONFIGURATION.md`, generated from the settings classes and checked by a test.
+- **An operator command.** `python tools/drishti_events.py start | stop | status | health | rules-check | config-doc`.
