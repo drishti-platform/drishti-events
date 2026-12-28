@@ -127,11 +127,21 @@ public final class Broker implements HealthCheck {
      * @return the connection
      */
     public Connection open(jakarta.websocket.Session session, Handshake hs) {
-        EventsProperties.Limits l = props.limits();
-        Connection c = new Connection("c-" + run + "-" + Long.toString(ids.incrementAndGet(), 36), session, hs.origin(),
-                hs.app() == null ? null : hs.app().id(), clock, metrics, l.queueFrames(), l.queueBytes());
-        session.setMaxTextMessageBufferSize(l.frameBytes());
+        session.setMaxTextMessageBufferSize(props.limits().frameBytes());
         session.setMaxIdleTimeout(props.protocol().idleTimeoutMs());
+        return open(new WsSink(session), hs);
+    }
+
+    /**
+     * Opens a connection over any transport; the caller then feeds its frames to {@link #onText}.
+     * @param sink where its frames go
+     * @param hs what the handshake (or the stream's request) found
+     * @return the connection
+     */
+    public Connection open(Sink sink, Handshake hs) {
+        EventsProperties.Limits l = props.limits();
+        Connection c = new Connection("c-" + run + "-" + Long.toString(ids.incrementAndGet(), 36), sink, hs.origin(),
+                hs.app() == null ? null : hs.app().id(), clock, metrics, l.queueFrames(), l.queueBytes());
         c.start();
         connections.put(c.id(), c);
         if (stopping) {
@@ -639,6 +649,7 @@ public final class Broker implements HealthCheck {
                     c.send(Frames.frame("auth").put("need", true));
                 }
             }
+            c.sink().heartbeat(now);
             if (c.isSlow(now, props.limits().slowCloseMs())) {
                 metrics.slowClose();
                 audit.write("close", fields("connection", c.id(), "person", p.shortHash(), "reason", "slow"));
@@ -702,6 +713,24 @@ public final class Broker implements HealthCheck {
     }
 
     // ---------------------------------------------------------------- admin
+
+    /**
+     * @param session a session id named in a welcome
+     * @return the open Server-Sent Events connection signed in with it, or null
+     */
+    public Connection streamBySession(String session) {
+        for (Connection c : connections.values()) {
+            if (!c.closed() && c.sink() instanceof SseSink && session.equals(c.sessionId())) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /** @return the settings */
+    public EventsProperties props() {
+        return props;
+    }
 
     /** @return the open connections */
     public Collection<Connection> connections() {

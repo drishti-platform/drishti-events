@@ -113,11 +113,18 @@ class EventsServerTest {
                     retain: false
                 """);
         idp = new TestTokens();
-        Path jwks = data.resolve("jwks.json");
-        Files.writeString(jwks, idp.jwks());
+        // the identity provider's JWKS over plain http (allowed only because the test server runs with allow-insecure)
+        com.sun.net.httpserver.HttpServer jwks = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] body = idp.jwks().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        jwks.createContext("/jwks", x -> {
+            x.sendResponseHeaders(200, body.length);
+            x.getResponseBody().write(body);
+            x.close();
+        });
+        jwks.start();
         r.add("drishti.events.data-dir", () -> data.resolve("data").toString());
         r.add("drishti.events.rules-file", rules::toString);
-        r.add("drishti.events.oidc.jwks-file", jwks::toString);
+        r.add("drishti.events.oidc.jwks-uri", () -> "http://127.0.0.1:" + jwks.getAddress().getPort() + "/jwks");
     }
 
     @AfterEach
@@ -348,6 +355,57 @@ class EventsServerTest {
         }
         assertEquals(2, q.poll(5, TimeUnit.SECONDS).data().asInt());
         assertNull(q.poll(300, TimeUnit.MILLISECONDS), "published once");
+    }
+
+    @Test
+    void serverSentEventsTransport() throws Exception {
+        String kim = ticket("kim", List.of("trader"), List.of());
+        URI stream = URI.create("http://127.0.0.1:" + ports.publicPort() + "/events/stream");
+        String body = "{\"hello\":{\"t\":\"hello\",\"v\":1,\"client\":\"sse-test\"},\"subs\":[{\"t\":\"sub\",\"id\":1,\"topic\":\"me.ctx.>\"}]}";
+        try (SseStream s = SseStream.open(http, stream, "http://risk.test", kim, body)) {
+            assertEquals(200, s.status);
+            String session = s.next("welcome").path("session").asText();
+            assertEquals(1, s.next("subd").path("id").asInt());
+            EventsClient blotter = connected("http://blotter.test", kim);
+            BlockingQueue<EventsMessage> wsQ = listen(blotter, "me.ctx.>", false);
+            blotter.publish("me.ctx.instrument", Map.of("id", "CAD-IRS-5Y"), "instrument", "instrument").get(5, TimeUnit.SECONDS);
+            JsonNode m = s.next("msg");
+            assertEquals("CAD-IRS-5Y", m.path("data").path("id").asText(), "a WebSocket publish reaches a stream of the same person");
+            assertEquals("blotter", m.path("source").asText());
+            wsQ.poll(5, TimeUnit.SECONDS);
+            String pub = "[{\"t\":\"pub\",\"id\":\"sse-p1\",\"topic\":\"me.ctx.book\",\"data\":{\"id\":\"B1\"},\"time\":1}]";
+            assertEquals(202, send(session, "http://risk.test", pub).statusCode());
+            assertEquals("sse-p1", s.next("ok").path("id").asText());
+            EventsMessage heard = wsQ.poll(5, TimeUnit.SECONDS);
+            assertNotNull(heard, "a stream's publish reaches the person's WebSocket");
+            assertEquals("risk-card", heard.source(), "the source is the stream's application");
+            assertEquals(403, send(session, "http://blotter.test", pub).statusCode(), "a send from another origin");
+            assertEquals(404, send("s-unknown", "http://risk.test", pub).statusCode());
+            try (SseStream bob = SseStream.open(http, stream, "http://risk.test", ticket("bob2", List.of("trader"), List.of()), body)) {
+                bob.next("subd");
+                assertEquals(202, send(session, "http://risk.test", "[{\"t\":\"pub\",\"id\":\"sse-p2\",\"topic\":\"me.ctx.x\",\"data\":1,\"time\":1}]")
+                        .statusCode());
+                assertTrue(bob.silent("msg", 300), "another person's stream hears nothing");
+            }
+            assertNull(s.mismatch, "every event is named by its frame's type");
+        }
+        try (SseStream refused = SseStream.open(http, stream, "http://nowhere.test", kim, body)) {
+            assertEquals(403, refused.status, "an unregistered origin");
+        }
+        try (SseStream bad = SseStream.open(http, stream, "http://risk.test", "not-a-token", body)) {
+            assertEquals("auth.required", bad.next("bye").path("code").asText());
+            long until = System.currentTimeMillis() + 5000;
+            while (!bad.ended && System.currentTimeMillis() < until) {
+                Thread.sleep(50);
+            }
+            assertTrue(bad.ended, "the stream ends after the bye");
+        }
+    }
+
+    private HttpResponse<String> send(String session, String origin, String frames) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ports.publicPort() + "/events/send")).header("Events-Session", session)
+                .header("Origin", origin).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(frames)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     @Test

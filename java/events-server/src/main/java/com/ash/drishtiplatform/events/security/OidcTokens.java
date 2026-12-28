@@ -1,0 +1,324 @@
+/*
+ * Drishti Events · signals between the applications of one person or one group.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.events.security;
+
+import java.io.IOException;
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.RSAPublicKeySpec;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
+
+import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.protocol.Frames;
+import com.fasterxml.jackson.databind.JsonNode;
+
+/**
+ * The check of a person's OIDC access token, kept as small as it can safely be, with the JDK alone. Exactly these checks, in this order,
+ * and nothing else:
+ * <ol>
+ * <li>The token is a compact JWS of three parts, and its header's {@code alg} is {@code RS256}. The allowed algorithm is fixed here, never
+ *     taken from the token: {@code none}, HS256 (a public key used as an HMAC secret), PS*, ES* and every other value are refused. A header
+ *     with {@code crit} is refused. {@code jku}, {@code x5u}, {@code jwk} and {@code x5c} in the header are never read.</li>
+ * <li>The key is one of the RSA keys published at the configured JWKS address (https; plain http only on a server started with
+ *     {@code allow-insecure}). The keys are cached; they are fetched again after {@code jwks-refresh-minutes}, or when a token names a key id
+ *     that is not cached, at most once a minute.</li>
+ * <li>The RS256 signature over the first two parts matches that key.</li>
+ * <li>{@code iss} equals the configured issuer; {@code aud} (a string or a list) contains the configured audience.</li>
+ * <li>{@code exp} is present and not past, {@code nbf} (when present) not ahead, each with the configured clock skew (default 60 s).</li>
+ * <li>The person is the value of one configured claim (default {@code sub}); it must be a non-empty string.</li>
+ * </ol>
+ * The roles and groups claims are then read as they are (they name the person's roles and groups for the rules; they are not checks).
+ */
+public final class OidcTokens {
+
+    /** The one accepted algorithm. */
+    public static final String ALG = "RS256";
+    private static final long UNKNOWN_KID_PAUSE_MS = 60_000;
+    private static final int MAX_JWKS_BYTES = 1 << 20;
+
+    /** Reads the JWKS document at an address (replaceable in tests). */
+    @FunctionalInterface
+    public interface Fetch {
+        /** @param uri the address @return the body @throws IOException when it cannot be read */
+        String get(URI uri) throws IOException;
+    }
+
+    private final EventsProperties.Oidc settings;
+    private final URI jwksUri;
+    private final Fetch fetch;
+    private final LongSupplier clock;
+    private final ReentrantLock lock = new ReentrantLock();
+    private volatile Map<String, RSAPublicKey> keys = Map.of();
+    private volatile long loadedAt;
+    private volatile long triedAt;
+    private volatile String lastError;
+
+    /**
+     * @param settings the OIDC settings (enabled)
+     * @param allowInsecure whether a plain http JWKS address is allowed (the demo and tests)
+     * @param clock ms
+     */
+    public OidcTokens(EventsProperties.Oidc settings, boolean allowInsecure, LongSupplier clock) {
+        this(settings, allowInsecure, clock, httpFetch());
+    }
+
+    /**
+     * @param settings the OIDC settings (enabled)
+     * @param allowInsecure whether a plain http JWKS address is allowed
+     * @param clock ms
+     * @param fetch reads the JWKS document
+     */
+    public OidcTokens(EventsProperties.Oidc settings, boolean allowInsecure, LongSupplier clock, Fetch fetch) {
+        if (settings.issuer().isBlank() || settings.audience().isBlank() || settings.jwksUri().isBlank()) {
+            throw new IllegalStateException("drishti.events.oidc needs issuer, audience and jwks-uri when enabled");
+        }
+        URI u = URI.create(settings.jwksUri());
+        if (!"https".equalsIgnoreCase(u.getScheme()) && !(allowInsecure && "http".equalsIgnoreCase(u.getScheme()))) {
+            throw new IllegalStateException("drishti.events.oidc.jwks-uri must be an https address");
+        }
+        this.settings = settings;
+        this.jwksUri = u;
+        this.fetch = fetch;
+        this.clock = clock;
+    }
+
+    /**
+     * @param token the compact JWS
+     * @return the person
+     * @throws AuthException when any check fails (the words never contain the token)
+     */
+    public Principal check(String token) throws AuthException {
+        // 1. shape and the fixed algorithm
+        String[] parts = token.split("\\.", -1);
+        if (parts.length != 3) {
+            throw refused("the token is not a signed JWT");
+        }
+        JsonNode header = json(parts[0]);
+        if (!ALG.equals(header.path("alg").asText(null))) {
+            throw refused("the token's algorithm is not accepted (only RS256)");
+        }
+        if (header.has("crit")) {
+            throw refused("the token has critical header parameters, which are not accepted");
+        }
+        // 2. the key, from the configured JWKS only
+        String kid = header.hasNonNull("kid") ? header.get("kid").asText() : null;
+        RSAPublicKey key = key(kid);
+        if (key == null) {
+            throw refused("the token's key is not one of the identity provider's keys");
+        }
+        // 3. the signature
+        if (!rs256(key, (parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII), decode(parts[2]))) {
+            throw refused("the token's signature does not match the identity provider's keys");
+        }
+        // 4. issuer and audience
+        JsonNode p = json(parts[1]);
+        if (!settings.issuer().equals(p.path("iss").asText(null))) {
+            throw refused("the token's issuer is not the configured one");
+        }
+        if (!audienceHas(p.path("aud"), settings.audience())) {
+            throw refused("the token is not for this audience");
+        }
+        // 5. time, with the fixed skew
+        long now = clock.getAsLong();
+        long skew = settings.clockSkewSeconds() * 1000L;
+        if (!p.path("exp").isNumber()) {
+            throw refused("the token has no expiry");
+        }
+        long exp = p.get("exp").asLong() * 1000;
+        if (exp + skew <= now) {
+            throw new AuthException(Frames.AUTH_EXPIRED, "the token has expired");
+        }
+        if (p.has("nbf") && (!p.get("nbf").isNumber() || p.get("nbf").asLong() * 1000 - skew > now)) {
+            throw refused("the token is not valid yet");
+        }
+        // 6. the person
+        JsonNode who = p.path(settings.subjectClaim());
+        if (!who.isTextual() || who.asText().isEmpty()) {
+            throw refused("the token names no person");
+        }
+        return new Principal(Principal.Kind.PERSON, "oidc", who.asText(), TicketService.strings(claim(p, settings.rolesClaim())),
+                TicketService.strings(claim(p, settings.groupsClaim())), null, exp, "oidc");
+    }
+
+    private RSAPublicKey key(String kid) {
+        long now = clock.getAsLong();
+        if (loadedAt == 0 || now - loadedAt > settings.jwksRefreshMinutes() * 60_000L) {
+            load(now);
+        }
+        RSAPublicKey k = pick(kid);
+        if (k == null && now - triedAt > UNKNOWN_KID_PAUSE_MS) {
+            load(now);
+            k = pick(kid);
+        }
+        return k;
+    }
+
+    private RSAPublicKey pick(String kid) {
+        Map<String, RSAPublicKey> m = keys;
+        if (kid != null) {
+            return m.get(kid);
+        }
+        return m.size() == 1 ? m.values().iterator().next() : null;
+    }
+
+    private void load(long now) {
+        if (!lock.tryLock()) {
+            return;
+        }
+        try {
+            triedAt = now;
+            keys = parseJwks(fetch.get(jwksUri));
+            loadedAt = now;
+            lastError = null;
+        } catch (IOException | RuntimeException e) {
+            lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * @param json a JWKS document
+     * @return its RSA signing keys of 2048 bits or more by kid (a key with no kid under ""); every other key is skipped
+     */
+    public static Map<String, RSAPublicKey> parseJwks(String json) {
+        Map<String, RSAPublicKey> out = new HashMap<>();
+        try {
+            for (JsonNode k : Frames.JSON.readTree(json).path("keys")) {
+                boolean signing = !k.hasNonNull("use") || "sig".equals(k.get("use").asText());
+                boolean rs256 = !k.hasNonNull("alg") || ALG.equals(k.get("alg").asText());
+                if (!"RSA".equals(k.path("kty").asText()) || !signing || !rs256) {
+                    continue;
+                }
+                BigInteger n = new BigInteger(1, decode(k.path("n").asText()));
+                BigInteger e = new BigInteger(1, decode(k.path("e").asText()));
+                if (n.bitLength() >= 2048) {
+                    out.put(k.path("kid").asText(""), (RSAPublicKey) KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)));
+                }
+            }
+        } catch (IOException | GeneralSecurityException | AuthException e) {
+            throw new IllegalArgumentException("the JWKS document cannot be read");
+        }
+        return Map.copyOf(out);
+    }
+
+    private static boolean rs256(RSAPublicKey key, byte[] input, byte[] signature) {
+        try {
+            Signature s = Signature.getInstance("SHA256withRSA");
+            s.initVerify(key);
+            s.update(input);
+            return s.verify(signature);
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
+    }
+
+    private static boolean audienceHas(JsonNode aud, String want) {
+        if (aud.isArray()) {
+            for (JsonNode a : aud) {
+                if (want.equals(a.asText(null))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return aud.isTextual() && want.equals(aud.asText());
+    }
+
+    /** A claim by name, or by a dotted path such as realm_access.roles. */
+    private static JsonNode claim(JsonNode root, String dotted) {
+        if (root.has(dotted)) {
+            return root.get(dotted);
+        }
+        JsonNode n = root;
+        for (String s : dotted.split("\\.")) {
+            n = n.path(s);
+        }
+        return n;
+    }
+
+    private static byte[] decode(String part) throws AuthException {
+        try {
+            return Base64.getUrlDecoder().decode(part);
+        } catch (IllegalArgumentException e) {
+            throw refused("the token is not a signed JWT");
+        }
+    }
+
+    private static JsonNode json(String part) throws AuthException {
+        try {
+            JsonNode n = Frames.JSON.readTree(decode(part));
+            if (n == null || !n.isObject()) {
+                throw refused("the token is not a signed JWT");
+            }
+            return n;
+        } catch (IOException e) {
+            throw refused("the token is not a signed JWT");
+        }
+    }
+
+    private static AuthException refused(String words) {
+        return new AuthException(Frames.AUTH_REQUIRED, words);
+    }
+
+    private static Fetch httpFetch() {
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+        return uri -> {
+            try {
+                HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                if (r.statusCode() != 200) {
+                    throw new IOException("the JWKS address answered " + r.statusCode());
+                }
+                if (r.body().length > MAX_JWKS_BYTES) {
+                    throw new IOException("the JWKS document is larger than 1 MB");
+                }
+                return new String(r.body(), StandardCharsets.UTF_8);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted");
+            }
+        };
+    }
+
+    /** @return ms when the keys were last read, 0 never */
+    public long loadedAt() {
+        return loadedAt;
+    }
+
+    /** @return the last read's error in words, or null */
+    public String lastError() {
+        return lastError;
+    }
+
+    /** @return how many keys are held */
+    public int size() {
+        return keys.size();
+    }
+}

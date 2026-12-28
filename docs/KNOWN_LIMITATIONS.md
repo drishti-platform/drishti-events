@@ -7,8 +7,8 @@ What this version does not do, so nobody has to find out by trying.
   not share them; run one node (it is sized for 5,000 connections at 256 MB of heap).
 - **Nothing is durable.** A restart forgets every retained value and starts a new epoch; clients resume by reading retained values
   again. Only the people's SHARE/RECEIVE choices are kept on disk.
-- **WebSocket only.** The Server-Sent Events transport of the contract (`/events/stream`, `/events/send`) is not offered; neither is
-  `EventSource` with a cookie (never planned: a cross-site cookie is what this server must not depend on).
+- **Server-Sent Events with `fetch` only.** The stream is `POST /events/stream` with the token in `Authorization`; `EventSource` with a
+  cookie (`GET /events/stream`) is not offered and never will be: a cross-site cookie is what this server must not depend on.
 - **No requests, conflation or fidelity.** `req` is answered `no.responder`; a slow client gets `gap` frames, never coalesced values.
 - **Context types are a convention.** Topics `ctx.<type>` (instrument, counterparty, book, trade, asof, filter) with an object of ids;
   the server does not check data against a schema.
@@ -20,3 +20,5 @@ What this version does not do, so nobody has to find out by trying.
 - **The wss:// check** trusts the `X-Forwarded-Proto` header: it guards against a misconfigured deployment, it is not an access control.
 - **One switch pair per person across all applications;** a different pair per application is not offered.
 - **The Java client** keeps no outbox: a publish while disconnected fails at once.
+- **OIDC tokens are RS256 only.** Tokens signed with RS384, RS512, PS256/384/512, ES256/384/512, EdDSA or HMAC are refused; configure
+  the identity provider to sign access tokens with RS256. Keys come only from the JWKS address (no JWKS file, no keys in the token).

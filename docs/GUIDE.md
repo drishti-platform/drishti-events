@@ -27,7 +27,7 @@ Without the command: `java -Xmx256m -jar drishti-events-<version>.jar --spring.c
 
 | Port | Setting | Serves | Bound to |
 |---|---|---|---|
-| 18500 public | `drishti.events.public.port` | `/events` (WebSocket), `/health`, `/api/v1/tickets`, `/api/v1/me/switches` | `0.0.0.0` (`public.address`) |
+| 18500 public | `drishti.events.public.port` | `/events` (WebSocket), `/events/stream` and `/events/send` (Server-Sent Events), `/health`, `/api/v1/tickets`, `/api/v1/me/switches` | `0.0.0.0` (`public.address`) |
 | 18501 admin | `drishti.events.admin.port` | `/admin/` (the admin screen), `/admin/api/v1/*`, `/actuator/prometheus` | `127.0.0.1` (`admin.address`) |
 
 Each port answers only its own addresses (the admin port never serves `/events`, the public port never `/admin`). Behind a proxy that
@@ -58,8 +58,20 @@ drishti:
 ## 4. Sign-in with the host applications' identity provider (OIDC), the recommended way
 
 When the applications share one identity provider, their pages pass the person's access token (a JWT) in `hello` (or as the WebSocket
-sub-protocol `bearer.<base64url token>`). The server checks the signature against the provider's keys (JWKS), the issuer, the audience
-and the expiry, and reads the person, the roles and the groups from the claims you name.
+sub-protocol `bearer.<base64url token>`). The check is deliberately small, done with the JDK alone, and is exactly this:
+
+1. The token's algorithm is **RS256, and only RS256**. The server's allow-list decides, never the token: `none`, HS256 (including a
+   public key misused as an HMAC secret), RS384/512, PS*, ES* and anything else are refused. A token with `crit` header parameters is refused.
+2. The key comes **only** from the configured `jwks-uri` (https; plain http only on a server started with `allow-insecure`, for the demo).
+   Keys named or embedded in the token (`jku`, `x5u`, `jwk`, `x5c`) are never used. The keys are cached for `jwks-refresh-minutes`; a token
+   naming an unknown key id (`kid`) fetches them again, at most once a minute. RSA keys under 2048 bits are skipped.
+3. The signature matches that key.
+4. `iss` equals `issuer`; `aud` (one string or a list) contains `audience`. Both settings are required.
+5. `exp` is present and not past, and `nbf` (when present) not ahead, each allowing `clock-skew-seconds` (default 60).
+6. The person is the value of `subject-claim` (default `sub`), a non-empty string.
+
+Nothing else is checked. The roles and groups are then read from the claims you name: they feed the rules and the group channels; they
+are not checks of the token.
 
 ```yaml
 drishti:
@@ -68,15 +80,14 @@ drishti:
       enabled: true
       issuer: https://login.example.org/realms/main
       audience: drishti-events
-      jwks-uri: https://login.example.org/realms/main/protocol/openid-connect/certs   # or jwks-file: /abs/path/jwks.json (offline)
+      jwks-uri: https://login.example.org/realms/main/protocol/openid-connect/certs
       subject-claim: sub
       roles-claim: realm_access.roles      # a dotted path reads a nested claim
       groups-claim: groups                 # each group opens the channel group.<name>
 ```
 
-Accepted algorithms: RS256/384/512, PS256/384/512, ES256/384/512; `none` and HMAC tokens from the provider are refused. Keys are re-read
-every `jwks-refresh-minutes` and when a token names an unknown key id (at most once a minute). Before a token expires the server asks the
-client for a fresh one (`auth need`); a connection whose token has expired is closed with 4401.
+Before a token expires the server asks the client for a fresh one (`auth need`); a connection whose token has expired is closed with 4401.
+The server refuses to start when OIDC is on and `issuer`, `audience` or `jwks-uri` is missing, or `jwks-uri` is not https.
 
 ## 5. Tickets, for applications with their own sign-in (and demos)
 

@@ -9,9 +9,12 @@ The first version: a standalone server for signals between the applications of o
   events contract v1: publish, subscribe, retained values, replay after a reconnect, idempotent publishes, a hybrid logical clock.
 - **No topic reaches another person.** Topics `me.*` live on the signed-in person's own channel, keyed by the person; `group.<name>.*`
   only on a group's channel, for its members; anything else is refused.
+- **Signals where a WebSocket cannot pass.** The same contract over Server-Sent Events: `POST /events/stream` opens the stream (the
+  token in `Authorization`, never a cookie), `POST /events/send` takes the page's frames; same checks, same channels, same switches.
 - **The server names the sender.** Every message's `source` is the publishing application (from its registered origin) or service.
-- **Sign in with the host applications' identity provider.** OIDC / JWT access tokens checked against the provider's keys (RS, PS, ES),
-  issuer, audience and expiry; roles and groups from configured claims; a fresh token asked before expiry.
+- **Sign in with the host applications' identity provider, checked simply.** RS256 access tokens only, keys only from the provider's
+  JWKS address, then issuer, audience, expiry and not-before with a small clock skew, and the person from one claim; nothing else. Roles
+  and groups from configured claims; a fresh token asked before expiry.
 - **Tickets for applications with their own sign-in.** `POST /api/v1/tickets` with an application key; realms keep user ids apart.
 - **Service publishers.** A back end publishes to group topics with a key, without a browser.
 - **SHARE and RECEIVE switches per person, enforced by the server.** One pair for all applications, remembered on the server, changed

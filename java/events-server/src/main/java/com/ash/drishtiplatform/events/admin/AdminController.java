@@ -203,6 +203,7 @@ public class AdminController {
             r.put("person", p == null ? "" : p.isPerson() ? p.subject() : "service " + p.subject());
             r.put("personHash", p == null ? "" : p.shortHash());
             r.put("via", p == null ? "" : p.via());
+            r.put("transport", c.sink().kind());
             r.put("app", c.app() == null ? "" : c.app());
             r.put("origin", c.origin() == null ? "" : c.origin());
             r.put("since", c.openedAt());

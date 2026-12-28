@@ -13,7 +13,7 @@
  *
  * See the LICENSE file in the root of this repository.
  */
-/* Drishti Elements 4.1.1, packed by tools/elements/cli.py pack: drishti-kernel 4.1.1, drishti-values 4.1.1, drishti-visual 4.1.1, drishti-inputs-core 4.1.1, drishti-inputs-dates 4.1.1, drishti-inputs-code 4.1.1, drishti-inputs-forms 4.1.1, drishti-keys 4.1.1, drishti-grid-model 4.1.1, drishti-grid-view 4.1.1.
+/* Drishti Elements 4.2.1, packed by tools/elements/cli.py pack: drishti-kernel 4.2.1, drishti-values 4.2.1, drishti-visual 4.2.1, drishti-inputs-core 4.2.1, drishti-inputs-dates 4.2.1, drishti-inputs-code 4.2.1, drishti-inputs-forms 4.2.1, drishti-keys 4.2.1, drishti-grid-model 4.2.1, drishti-grid-view 4.2.1.
    Theme: every theme (data-theme on <html>; the default without one). Override a token after this sheet: :root { --d-accent: #0a6; } */
 /* ---- the design tokens ---- */
 /* Drishti design tokens. Colours are defined here and nowhere else.

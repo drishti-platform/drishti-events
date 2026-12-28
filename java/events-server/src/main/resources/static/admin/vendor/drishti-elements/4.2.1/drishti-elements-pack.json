@@ -1,16 +1,16 @@
 {
-  "elements": "4.1.1",
+  "elements": "4.2.1",
   "libraries": {
-    "drishti-kernel": "4.1.1",
-    "drishti-values": "4.1.1",
-    "drishti-visual": "4.1.1",
-    "drishti-inputs-core": "4.1.1",
-    "drishti-inputs-dates": "4.1.1",
-    "drishti-inputs-code": "4.1.1",
-    "drishti-inputs-forms": "4.1.1",
-    "drishti-keys": "4.1.1",
-    "drishti-grid-model": "4.1.1",
-    "drishti-grid-view": "4.1.1"
+    "drishti-kernel": "4.2.1",
+    "drishti-values": "4.2.1",
+    "drishti-visual": "4.2.1",
+    "drishti-inputs-core": "4.2.1",
+    "drishti-inputs-dates": "4.2.1",
+    "drishti-inputs-code": "4.2.1",
+    "drishti-inputs-forms": "4.2.1",
+    "drishti-keys": "4.2.1",
+    "drishti-grid-model": "4.2.1",
+    "drishti-grid-view": "4.2.1"
   },
   "requested": [
     "grid-view"
@@ -21,11 +21,11 @@
   "files": {
     "drishti-elements.css": {
       "bytes": 117598,
-      "integrity": "sha384-C9GeuKYwohH47fKFL/gkAvjKyAp0hZ6XcFvULToy5hgqPiv9IhKVUYy3QLyhQWXY"
+      "integrity": "sha384-E4bIK87gfkxQKU1gfRwMUdsYWEnDDVPofACQ7ijaWBQoO96vBy4+7uDd5ZsP7KLy"
     },
     "drishti-elements.js": {
-      "bytes": 977917,
-      "integrity": "sha384-MkU/UOk9TSmJoYdNbKSzdAyxg2lH3OMNZqWsA1e87PDC4GRMfMH0K37NmkePHC99"
+      "bytes": 966349,
+      "integrity": "sha384-GQ1BdIrfrQ96/LfBk9KxS/aY3g74yDC3ArGF174UkU4pd/rKI0o/ZKUeSbJ+XfKk"
     },
     "vendor/codemirror/LICENSE": {
       "bytes": 1113,
@@ -36,8 +36,8 @@
       "integrity": "sha384-bsaAhvdduZPAwUb7RRLRvDgtEtOsggrgjkr/EjPO1i/vdoi+DmdLaG79UOt6M5hD"
     },
     "vendor/codemirror/codemirror.js": {
-      "bytes": 402008,
-      "integrity": "sha384-ICh4tcjRYngrTf3XWqnOncKoVxLkKTgIEh8q4FWWD4EeVI8zn3yUAZF4tVO9Jwso"
+      "bytes": 402055,
+      "integrity": "sha384-YbR2n4zUtdAz2YuqQsJFpjrgTl5SPEm0NG+y8/y3R63tAWTA3O7TOyIWyYYcqUqU"
     },
     "vendor/codemirror/mode/python/python.js": {
       "bytes": 14984,

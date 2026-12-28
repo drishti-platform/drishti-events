@@ -31,9 +31,6 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
-import jakarta.websocket.CloseReason;
-import jakarta.websocket.Session;
-
 import com.ash.drishtiplatform.events.channel.Channel;
 import com.ash.drishtiplatform.events.channel.StoredMessage;
 import com.ash.drishtiplatform.events.channel.Subscriber;
@@ -45,7 +42,7 @@ import com.ash.drishtiplatform.events.security.Principal;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * One WebSocket connection: who it is, its subscriptions, and its bounded outbound queue written by its own virtual thread, so one slow
+ * One connection (a WebSocket or a Server-Sent Events stream): who it is, its subscriptions, and its bounded outbound queue written by its own virtual thread, so one slow
  * browser never delays another. When the queue is full, the newest value per (topic, key) replaces the older one; if still full the oldest
  * messages leave and a {@code gap} says which.
  */
@@ -63,7 +60,7 @@ public final class Connection implements Subscriber {
     }
 
     private final String id;
-    private final Session session;
+    private final Sink sink;
     private final String origin;
     private final long openedAt;
     private final LongSupplier clock;
@@ -92,7 +89,7 @@ public final class Connection implements Subscriber {
 
     /**
      * @param id the connection id
-     * @param session the WebSocket session
+     * @param sink where its frames go
      * @param origin the Origin header, or null
      * @param app the application named by the origin, or null
      * @param clock ms
@@ -100,9 +97,9 @@ public final class Connection implements Subscriber {
      * @param queueFrames frames that may wait
      * @param queueBytes bytes that may wait
      */
-    public Connection(String id, Session session, String origin, String app, LongSupplier clock, EventsMetrics metrics, int queueFrames, int queueBytes) {
+    public Connection(String id, Sink sink, String origin, String app, LongSupplier clock, EventsMetrics metrics, int queueFrames, int queueBytes) {
         this.id = id;
-        this.session = session;
+        this.sink = sink;
         this.origin = origin;
         this.app = app;
         this.clock = clock;
@@ -255,20 +252,11 @@ public final class Connection implements Subscriber {
     }
 
     private void write(List<Out> batch) throws IOException {
-        String text;
-        if (batch.size() == 1) {
-            text = batch.get(0).text();
-        } else {
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 0; i < batch.size(); i++) {
-                if (i > 0) {
-                    sb.append(',');
-                }
-                sb.append(batch.get(i).text());
-            }
-            text = sb.append(']').toString();
+        List<String> frames = new ArrayList<>(batch.size());
+        for (Out o : batch) {
+            frames.add(o.text());
         }
-        session.getBasicRemote().sendText(text);
+        sink.write(frames);
         long now = clock.getAsLong();
         sent.addAndGet(batch.size());
         metrics.framesOut(batch.size());
@@ -318,15 +306,7 @@ public final class Connection implements Subscriber {
         } finally {
             qlock.unlock();
         }
-        Thread.ofVirtual().start(() -> {
-            try {
-                if (session.isOpen()) {
-                    session.close(new CloseReason(CloseReason.CloseCodes.getCloseCode(code), clip(words)));
-                }
-            } catch (IOException | RuntimeException e) {
-                // the peer has gone already
-            }
-        });
+        Thread.ofVirtual().start(() -> sink.close(code, clip(words)));
     }
 
     private static String clip(String words) {
@@ -410,6 +390,11 @@ public final class Connection implements Subscriber {
     /** @return the application id, or null */
     public String app() {
         return app;
+    }
+
+    /** @return where its frames go */
+    public Sink sink() {
+        return sink;
     }
 
     /** @return the Origin header, or null */

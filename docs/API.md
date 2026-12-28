@@ -72,6 +72,19 @@ detail gives a lock's reason), `limit.connections`, `frame.invalid`.
 4400 a bad frame, 4401 not authenticated or the token expired, 4403 forbidden (origin, wss required, closed by an administrator), 4408 no
 `hello` within 5 s, 4429 too fast or too many connections.
 
+### Over Server-Sent Events (the `fetch` transport)
+
+For networks where a WebSocket cannot pass. The same frames, checks, channels and switches; only the carriage differs.
+
+| Address | Request | Answer |
+|---|---|---|
+| `POST /events/stream` | `Accept: text/event-stream`, `Authorization: Bearer <person token or service key>`, a registered `Origin`, body `{"hello": {...}, "subs": [{"t":"sub",...}, ...]}` (at most `limits.frame-bytes`) | the stream: one event per frame, named by its `t`, the frame as its data; `: hb` every `heartbeatMs`; `Cache-Control: no-store`. 403 for an unregistered origin or plain http (unless `allow-insecure`); a refused token is a `bye` event, then the stream ends |
+| `POST /events/send` | `Events-Session: <welcome.session>`, the stream's own `Origin`, a JSON array of frames (`sub`, `unsub`, `pub`, `replay`, `auth`, `ping`, `bye`) | `202`, the results arrive on the stream; 404 when no open stream has the session, 403 from another origin, 413 over the frame size |
+
+The token may also be in `hello.token`. Resume works as on the WebSocket, with `after` in each `sub`; `Last-Event-ID` is not used
+(events carry no `id:`). `GET /events/stream` with a cookie (`EventSource`) is not offered. Cross-origin calls are answered for registered
+origins only, without credentials.
+
 ## 2. HTTP, public port
 
 | Method and address | Auth | Body → answer |

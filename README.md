@@ -46,7 +46,8 @@ itself, under its own access rules, from the id in the signal. The size cap, the
 - **Publish and subscribe** over a WebSocket (`/events`, sub-protocol `events.v1`): the events contract v1 as Drishti Elements defines
   it. The server writes `source` (the publishing application, from its origin), numbers each channel's stream (`epoch`, `seq`), stamps a
   hybrid logical clock (`hlc`), keeps the last value per topic and key (`retained`), and replays what a reconnecting client missed within
-  a short window. A publish is idempotent by its id for two minutes.
+  a short window. A publish is idempotent by its id for two minutes. Where a WebSocket cannot pass, the same contract runs over
+  Server-Sent Events (`POST /events/stream` and `/events/send`, the token in `Authorization`, never a cookie).
 - **SHARE and RECEIVE, per person, honoured on the server.** One pair for all of a person's applications, remembered on the server: with
   SHARE off nothing the person publishes leaves; with RECEIVE off nothing of the others reaches them. An administrator sets the default
   and can lock a switch off for a role, with a reason the person sees.

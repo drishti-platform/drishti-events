@@ -43,7 +43,7 @@ final class TestTokens {
         ec = e.generateKeyPair();
     }
 
-    private static String b64(byte[] b) {
+    static String b64(byte[] b) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
     }
 
@@ -71,7 +71,13 @@ final class TestTokens {
     }
 
     String token(String alg, String kid, Map<String, Object> claims) throws Exception {
-        String h = b64(Frames.text(Frames.JSON.valueToTree(Map.of("alg", alg, "kid", kid, "typ", "JWT"))).getBytes(StandardCharsets.UTF_8));
+        return token(Map.of("alg", alg, "kid", kid, "typ", "JWT"), claims);
+    }
+
+    /** Signs with the RSA key for RS*, the EC key for ES*, whatever the header says otherwise. */
+    String token(Map<String, Object> header, Map<String, Object> claims) throws Exception {
+        String alg = String.valueOf(header.get("alg"));
+        String h = b64(Frames.text(Frames.JSON.valueToTree(header)).getBytes(StandardCharsets.UTF_8));
         String p = b64(Frames.text(Frames.JSON.valueToTree(claims)).getBytes(StandardCharsets.UTF_8));
         Signature s = Signature.getInstance(alg.startsWith("RS") ? "SHA256withRSA" : "SHA256withECDSAinP1363Format");
         s.initSign(alg.startsWith("RS") ? rsa.getPrivate() : ec.getPrivate());

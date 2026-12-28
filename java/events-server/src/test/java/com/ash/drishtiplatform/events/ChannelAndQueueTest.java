@@ -19,10 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -30,8 +26,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
-import jakarta.websocket.RemoteEndpoint;
-import jakarta.websocket.Session;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +37,7 @@ import com.ash.drishtiplatform.events.health.EventsMetrics;
 import com.ash.drishtiplatform.events.protocol.Frames;
 import com.ash.drishtiplatform.events.transport.Connection;
 import com.ash.drishtiplatform.events.transport.RateLimiter;
+import com.ash.drishtiplatform.events.transport.Sink;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
@@ -95,16 +90,27 @@ class ChannelAndQueueTest {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch firstWrite = new CountDownLatch(1);
         List<String> written = new CopyOnWriteArrayList<>();
-        Session s = mock(Session.class);
-        RemoteEndpoint.Basic basic = mock(RemoteEndpoint.Basic.class);
-        when(s.getBasicRemote()).thenReturn(basic);
-        when(s.isOpen()).thenReturn(true);
-        doAnswer(inv -> {
-            written.add(inv.getArgument(0));
-            firstWrite.countDown();
-            release.await(5, TimeUnit.SECONDS);
-            return null;
-        }).when(basic).sendText(anyString());
+        Sink s = new Sink() {
+            @Override
+            public void write(List<String> frames) throws java.io.IOException {
+                written.add(String.join("\n", frames));
+                firstWrite.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            @Override
+            public void close(int code, String words) {
+            }
+
+            @Override
+            public String kind() {
+                return "test";
+            }
+        };
         Connection c = new Connection("c1", s, null, null, System::currentTimeMillis, new EventsMetrics(new SimpleMeterRegistry()), 4, 1 << 20);
         c.start();
         c.send(Frames.frame("pong"));

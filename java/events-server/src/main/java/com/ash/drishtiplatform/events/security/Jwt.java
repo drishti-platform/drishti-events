@@ -19,10 +19,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
-import java.security.PublicKey;
-import java.security.Signature;
-import java.security.spec.MGF1ParameterSpec;
-import java.security.spec.PSSParameterSpec;
 import java.util.Base64;
 
 import javax.crypto.Mac;
@@ -32,8 +28,8 @@ import com.ash.drishtiplatform.events.protocol.Frames;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
- * A compact JWS (JWT) read and checked with the JDK alone: RS256/384/512, PS256/384/512, ES256/384/512 against a public key, HS256 against
- * a secret. {@code alg: none} and anything else are refused.
+ * A compact JWS read with the JDK alone, for this server's own tickets (HS256 against this server's secret). OIDC tokens are checked by
+ * {@link OidcTokens}.
  * @param header the header
  * @param payload the claims
  * @param signingInput the bytes signed
@@ -69,29 +65,6 @@ public record Jwt(JsonNode header, JsonNode payload, byte[] signingInput, byte[]
         return header.path("alg").asText("");
     }
 
-    /** @return the kid header, or null */
-    public String kid() {
-        return header.hasNonNull("kid") ? header.get("kid").asText() : null;
-    }
-
-    /**
-     * @param key the public key
-     * @return whether the signature is good for the token's alg
-     */
-    public boolean verify(PublicKey key) {
-        try {
-            Signature s = signatureFor(alg());
-            if (s == null) {
-                return false;
-            }
-            s.initVerify(key);
-            s.update(signingInput);
-            return s.verify(signature);
-        } catch (GeneralSecurityException | IllegalArgumentException e) {
-            return false;
-        }
-    }
-
     /**
      * @param secret the HMAC secret
      * @return whether the token is HS256 and its signature is good
@@ -116,26 +89,5 @@ public record Jwt(JsonNode header, JsonNode payload, byte[] signingInput, byte[]
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private static Signature signatureFor(String alg) throws GeneralSecurityException {
-        return switch (alg) {
-            case "RS256" -> Signature.getInstance("SHA256withRSA");
-            case "RS384" -> Signature.getInstance("SHA384withRSA");
-            case "RS512" -> Signature.getInstance("SHA512withRSA");
-            case "ES256" -> Signature.getInstance("SHA256withECDSAinP1363Format");
-            case "ES384" -> Signature.getInstance("SHA384withECDSAinP1363Format");
-            case "ES512" -> Signature.getInstance("SHA512withECDSAinP1363Format");
-            case "PS256" -> pss("SHA-256", MGF1ParameterSpec.SHA256, 32);
-            case "PS384" -> pss("SHA-384", MGF1ParameterSpec.SHA384, 48);
-            case "PS512" -> pss("SHA-512", MGF1ParameterSpec.SHA512, 64);
-            default -> null;
-        };
-    }
-
-    private static Signature pss(String digest, MGF1ParameterSpec mgf, int salt) throws GeneralSecurityException {
-        Signature s = Signature.getInstance("RSASSA-PSS");
-        s.setParameter(new PSSParameterSpec(digest, "MGF1", mgf, salt, 1));
-        return s;
     }
 }

@@ -35,7 +35,7 @@
   const COLS = {
     connections: [
       { field: 'person', header: 'Person' }, { field: 'app', header: 'Application' }, { field: 'origin', header: 'Origin' },
-      { field: 'via', header: 'Signed in by' }, { field: 'sinceText', header: 'Since' }, { field: 'subscriptions', header: 'Subscriptions', type: 'number' },
+      { field: 'via', header: 'Signed in by' }, { field: 'transport', header: 'Transport' }, { field: 'sinceText', header: 'Since' }, { field: 'subscriptions', header: 'Subscriptions', type: 'number' },
       { field: 'sent', header: 'Sent', type: 'number' }, { field: 'queued', header: 'Queued', type: 'number' }, { field: 'dropped', header: 'Dropped', type: 'number' },
       { field: 'switchesText', header: 'Share / receive' }, { field: 'expiresText', header: 'Token expires' }],
     topics: [

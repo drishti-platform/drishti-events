@@ -109,16 +109,15 @@ public record EventsProperties(
 
     /** OIDC. */
     public record Oidc(
-            @Doc("Accept OIDC / JWT access tokens.") @DefaultValue("false") boolean enabled,
-            @Doc("The expected iss claim.") @DefaultValue("") String issuer,
-            @Doc("The expected aud claim (one of the token's audiences). Empty: not checked.") @DefaultValue("") String audience,
-            @Doc("The identity provider's JWKS address (https). One of jwks-uri and jwks-file.") @DefaultValue("") String jwksUri,
-            @Doc("A JWKS file (absolute path), for an offline site or tests.") @DefaultValue("") String jwksFile,
-            @Doc("The claim naming the person.") @DefaultValue("sub") String subjectClaim,
-            @Doc("The claim holding the roles (a list or a space-separated string; a dotted path such as realm_access.roles reads nested claims).") @DefaultValue("roles") String rolesClaim,
-            @Doc("The claim holding the groups (same forms as roles).") @DefaultValue("groups") String groupsClaim,
-            @Doc("Seconds of clock difference allowed on exp and nbf.") @DefaultValue("30") int leewaySeconds,
-            @Doc("Minutes between JWKS refreshes; an unknown key id also refreshes (at most once a minute).") @DefaultValue("60") int jwksRefreshMinutes) {
+            @Doc("Accept OIDC access tokens (RS256 only; see the guide for exactly what is checked).") @DefaultValue("false") boolean enabled,
+            @Doc("The issuer: the token's iss claim must equal it. Required when enabled.") @DefaultValue("") String issuer,
+            @Doc("The audience: the token's aud claim (a string or a list) must contain it. Required when enabled.") @DefaultValue("") String audience,
+            @Doc("The identity provider's JWKS address, the only source of keys (https; http only with allow-insecure). Required when enabled.") @DefaultValue("") String jwksUri,
+            @Doc("The claim naming the person (a non-empty string).") @DefaultValue("sub") String subjectClaim,
+            @Doc("The claim holding the roles, read for the rules, not checked (a list or a space-separated string; a dotted path such as realm_access.roles reads nested claims).") @DefaultValue("roles") String rolesClaim,
+            @Doc("The claim holding the groups, read for group channels, not checked (same forms as roles).") @DefaultValue("groups") String groupsClaim,
+            @Doc("Seconds of clock difference allowed on exp and nbf.") @DefaultValue("60") int clockSkewSeconds,
+            @Doc("Minutes the JWKS keys are cached; a token naming an unknown key id also fetches them again (at most once a minute).") @DefaultValue("60") int jwksRefreshMinutes) {
     }
 
     /** Tickets. */

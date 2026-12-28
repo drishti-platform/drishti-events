@@ -47,16 +47,15 @@ Settings come from `config/application.yaml` (the file named by `--spring.config
 | `drishti.events.delivery.dedupe-ms` | int | `120000` | Milliseconds a publish id is remembered: a publish seen again is acknowledged and not published twice. | `DRISHTI_EVENTS_DELIVERY_DEDUPEMS` |
 | `drishti.events.delivery.retain-idle-minutes` | int | `480` | Minutes a channel and its retained values are kept after the last connection that could use it has gone. | `DRISHTI_EVENTS_DELIVERY_RETAINIDLEMINUTES` |
 | `drishti.events.delivery.session-minutes` | int | `10` | Minutes a session id stays known for resume (welcome.resumed). | `DRISHTI_EVENTS_DELIVERY_SESSIONMINUTES` |
-| `drishti.events.oidc.enabled` | boolean | `false` | Accept OIDC / JWT access tokens. | `DRISHTI_EVENTS_OIDC_ENABLED` |
-| `drishti.events.oidc.issuer` | string | (empty) | The expected iss claim. | `DRISHTI_EVENTS_OIDC_ISSUER` |
-| `drishti.events.oidc.audience` | string | (empty) | The expected aud claim (one of the token's audiences). Empty: not checked. | `DRISHTI_EVENTS_OIDC_AUDIENCE` |
-| `drishti.events.oidc.jwks-uri` | string | (empty) | The identity provider's JWKS address (https). One of jwks-uri and jwks-file. | `DRISHTI_EVENTS_OIDC_JWKSURI` |
-| `drishti.events.oidc.jwks-file` | string | (empty) | A JWKS file (absolute path), for an offline site or tests. | `DRISHTI_EVENTS_OIDC_JWKSFILE` |
-| `drishti.events.oidc.subject-claim` | string | `sub` | The claim naming the person. | `DRISHTI_EVENTS_OIDC_SUBJECTCLAIM` |
-| `drishti.events.oidc.roles-claim` | string | `roles` | The claim holding the roles (a list or a space-separated string; a dotted path such as realm_access.roles reads nested claims). | `DRISHTI_EVENTS_OIDC_ROLESCLAIM` |
-| `drishti.events.oidc.groups-claim` | string | `groups` | The claim holding the groups (same forms as roles). | `DRISHTI_EVENTS_OIDC_GROUPSCLAIM` |
-| `drishti.events.oidc.leeway-seconds` | int | `30` | Seconds of clock difference allowed on exp and nbf. | `DRISHTI_EVENTS_OIDC_LEEWAYSECONDS` |
-| `drishti.events.oidc.jwks-refresh-minutes` | int | `60` | Minutes between JWKS refreshes; an unknown key id also refreshes (at most once a minute). | `DRISHTI_EVENTS_OIDC_JWKSREFRESHMINUTES` |
+| `drishti.events.oidc.enabled` | boolean | `false` | Accept OIDC access tokens (RS256 only; see the guide for exactly what is checked). | `DRISHTI_EVENTS_OIDC_ENABLED` |
+| `drishti.events.oidc.issuer` | string | (empty) | The issuer: the token's iss claim must equal it. Required when enabled. | `DRISHTI_EVENTS_OIDC_ISSUER` |
+| `drishti.events.oidc.audience` | string | (empty) | The audience: the token's aud claim (a string or a list) must contain it. Required when enabled. | `DRISHTI_EVENTS_OIDC_AUDIENCE` |
+| `drishti.events.oidc.jwks-uri` | string | (empty) | The identity provider's JWKS address, the only source of keys (https; http only with allow-insecure). Required when enabled. | `DRISHTI_EVENTS_OIDC_JWKSURI` |
+| `drishti.events.oidc.subject-claim` | string | `sub` | The claim naming the person (a non-empty string). | `DRISHTI_EVENTS_OIDC_SUBJECTCLAIM` |
+| `drishti.events.oidc.roles-claim` | string | `roles` | The claim holding the roles, read for the rules, not checked (a list or a space-separated string; a dotted path such as realm_access.roles reads nested claims). | `DRISHTI_EVENTS_OIDC_ROLESCLAIM` |
+| `drishti.events.oidc.groups-claim` | string | `groups` | The claim holding the groups, read for group channels, not checked (same forms as roles). | `DRISHTI_EVENTS_OIDC_GROUPSCLAIM` |
+| `drishti.events.oidc.clock-skew-seconds` | int | `60` | Seconds of clock difference allowed on exp and nbf. | `DRISHTI_EVENTS_OIDC_CLOCKSKEWSECONDS` |
+| `drishti.events.oidc.jwks-refresh-minutes` | int | `60` | Minutes the JWKS keys are cached; a token naming an unknown key id also fetches them again (at most once a minute). | `DRISHTI_EVENTS_OIDC_JWKSREFRESHMINUTES` |
 | `drishti.events.tickets.enabled` | boolean | `true` | Accept tickets and serve POST /api/v1/tickets. | `DRISHTI_EVENTS_TICKETS_ENABLED` |
 | `drishti.events.tickets.secret-env` | string | `DRISHTI_EVENTS_TICKET_SECRET` | The NAME of the environment variable holding the ticket signing secret (at least 32 characters). Unset: a random secret for this run (tickets end with the run). | `DRISHTI_EVENTS_TICKETS_SECRETENV` |
 | `drishti.events.tickets.ttl-seconds` | int | `300` | Seconds a ticket is valid. | `DRISHTI_EVENTS_TICKETS_TTLSECONDS` |

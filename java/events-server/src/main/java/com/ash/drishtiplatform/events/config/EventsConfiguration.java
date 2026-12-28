@@ -61,7 +61,7 @@ import com.ash.drishtiplatform.events.health.HealthService;
 import com.ash.drishtiplatform.events.person.Switches;
 import com.ash.drishtiplatform.events.protocol.Frames;
 import com.ash.drishtiplatform.events.rules.Rules;
-import com.ash.drishtiplatform.events.security.Jwks;
+import com.ash.drishtiplatform.events.security.OidcTokens;
 import com.ash.drishtiplatform.events.security.Registry;
 import com.ash.drishtiplatform.events.security.TicketService;
 import com.ash.drishtiplatform.events.security.TokenVerifier;
@@ -147,15 +147,8 @@ public class EventsConfiguration {
     /** @param props settings @param tickets tickets @param clock ms @return the token checks */
     @Bean
     public TokenVerifier tokenVerifier(EventsProperties props, TicketService tickets, LongSupplier clock) {
-        EventsProperties.Oidc o = props.oidc();
-        Jwks jwks = null;
-        if (o.enabled()) {
-            if (!o.jwksFile().isBlank() && !Path.of(o.jwksFile()).isAbsolute()) {
-                throw new IllegalStateException("drishti.events.oidc.jwks-file must be an absolute path");
-            }
-            jwks = new Jwks(o.jwksUri(), o.jwksFile().isBlank() ? null : Path.of(o.jwksFile()), o.jwksRefreshMinutes() * 60_000L, clock);
-        }
-        return new TokenVerifier(o, jwks, tickets, props.tickets().enabled(), clock);
+        OidcTokens oidc = props.oidc().enabled() ? new OidcTokens(props.oidc(), props.allowInsecure(), clock) : null;
+        return new TokenVerifier(oidc, tickets, props.tickets().enabled());
     }
 
     /** @param props settings @param dir data folder @param clock ms @return the people's switches */
@@ -215,15 +208,15 @@ public class EventsConfiguration {
         HealthCheck tokenHealth = check("tokens", () -> {
             long now = clock.getAsLong();
             String tickets = props.tickets().enabled() ? "tickets on" : "tickets off";
-            if (tokens.jwks() == null) {
+            if (tokens.oidc() == null) {
                 return Health.up("OIDC off; " + tickets, now);
             }
-            Jwks j = tokens.jwks();
+            OidcTokens j = tokens.oidc();
             if (j.loadedAt() == 0) {
                 return j.lastError() == null ? Health.up("OIDC on, keys not read yet; " + tickets, now)
                         : Health.degraded("OIDC keys cannot be read: " + j.lastError() + "; " + tickets, now);
             }
-            String words = "OIDC on, " + j.size() + " keys, read " + (now - j.loadedAt()) / 1000 + " s ago; " + tickets;
+            String words = "OIDC on (RS256), " + j.size() + " keys, read " + (now - j.loadedAt()) / 1000 + " s ago; " + tickets;
             return j.lastError() == null ? Health.up(words, now) : Health.degraded(words + "; last refresh failed: " + j.lastError(), now);
         });
         HealthCheck channelHealth = check("channels", () -> Health.up(broker.channels().all().size() + " channels, epoch " + broker.channels().epoch()
@@ -322,7 +315,7 @@ public class EventsConfiguration {
         });
     }
 
-    /** @param registry apps @return CORS for the switches API: registered origins only */
+    /** @param registry apps @return CORS for the switches API and the Server-Sent Events transport: registered origins only */
     @Bean
     public WebMvcConfigurer eventsCors(Registry registry) {
         String[] origins = registry.apps().stream().flatMap(a -> a.origins().stream()).toArray(String[]::new);
@@ -332,6 +325,10 @@ public class EventsConfiguration {
                 if (origins.length > 0) {
                     r.addMapping("/api/v1/me/**").allowedOrigins(origins).allowedMethods("GET", "PUT").allowedHeaders("Authorization", "Content-Type")
                             .allowCredentials(false).maxAge(600);
+                    r.addMapping("/events/stream").allowedOrigins(origins).allowedMethods("POST")
+                            .allowedHeaders("Authorization", "Content-Type", "Accept", "Last-Event-ID").allowCredentials(false).maxAge(600);
+                    r.addMapping("/events/send").allowedOrigins(origins).allowedMethods("POST")
+                            .allowedHeaders("Authorization", "Content-Type", "Events-Session").allowCredentials(false).maxAge(600);
                 }
             }
         };
