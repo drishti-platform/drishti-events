@@ -273,6 +273,33 @@ class EventsServerTest {
     }
 
     @Test
+    void anOidcTokensGroupsClaimGatesGroupChannels() throws Exception {
+        long exp = System.currentTimeMillis() / 1000 + 600;
+        EventsClient fx = connected("http://blotter.test", idp.person("hana", List.of("trader"), List.of("fx", ">"), exp));
+        EventsClient none = connected("http://blotter.test", idp.person("ivan", List.of("trader"), List.of(), exp));
+        EventsClient jade = connected("http://risk.test", idp.person("jade", List.of("trader"), List.of("fx"), exp));
+        BlockingQueue<EventsMessage> q = listen(jade, "group.fx.ctx.>", false);
+        assertEquals("forbidden", refusal(none.publish("group.fx.ctx.x", 1)).code(), "no groups claim: no group channel");
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> fx.subscribe("group.rates.ctx.>", false, m -> { }).ready().get(5, TimeUnit.SECONDS),
+                "a claimed '>' opens no other group");
+        fx.publish("group.fx.ctx.pick", Map.of("id", 1)).get(5, TimeUnit.SECONDS);
+        assertNotNull(q.poll(5, TimeUnit.SECONDS), "the claimed group is open to both of its members");
+    }
+
+    @Test
+    void theJavaClientSaysWhetherTheServerAnswers() throws Exception {
+        EventsTickets.Health up = new EventsTickets(URI.create("http://127.0.0.1:" + ports.publicPort()), "blotter-app-key-0123456789").health();
+        assertEquals("connected", up.state(), up.words());
+        int closed;
+        try (java.net.ServerSocket s = new java.net.ServerSocket(0)) {
+            closed = s.getLocalPort();
+        }
+        EventsTickets.Health down = new EventsTickets(URI.create("http://127.0.0.1:" + closed), "k").health();
+        assertEquals("unreachable", down.state());
+        assertTrue(down.words().startsWith("the events server cannot be reached"), down.words());
+    }
+
+    @Test
     void signInRefusals() throws Exception {
         assertThrows(Exception.class, () -> client("http://evil.test", ticket("a", List.of(), List.of())).connect().get(5, TimeUnit.SECONDS),
                 "an unregistered origin is refused at the handshake");

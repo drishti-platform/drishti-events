@@ -35,6 +35,15 @@ public final class Topics {
     private Topics() {
     }
 
+    /**
+     * @param name a group's or role's name
+     * @return whether it is one topic segment (letters, digits and {@code _ - : ~}; no dot, no wildcard): the only names a group
+     *     channel {@code group.<name>} can be opened for
+     */
+    public static boolean isSegment(String name) {
+        return name != null && SEGMENT.matcher(name).matches();
+    }
+
     /** Where a topic or pattern lives. */
     public enum Kind { ME, GROUP }
 

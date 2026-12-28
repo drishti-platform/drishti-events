@@ -83,6 +83,32 @@ public final class EventsTickets {
         }
     }
 
+    /**
+     * Whether the Events server answers, for an operator's health page: {@code connected} when its public {@code /health} says UP,
+     * otherwise {@code unreachable} with the reason in words. Never throws; answers within about two seconds.
+     * @param state connected or unreachable
+     * @param words what was found, for people
+     */
+    public record Health(String state, String words) {
+    }
+
+    /** @return the Events server's health as this client sees it (asks its public /health, two seconds at most) */
+    public Health health() {
+        String path = base.getPath() == null || base.getPath().isEmpty() ? "" : base.getPath().replaceAll("/$", "");
+        HttpRequest r = HttpRequest.newBuilder(base.resolve(path + "/health")).timeout(Duration.ofSeconds(2)).GET().build();
+        try {
+            HttpResponse<String> res = http.send(r, HttpResponse.BodyHandlers.ofString());
+            String status = res.statusCode() == 200 ? JSON.readTree(res.body()).path("status").asText("?") : "HTTP " + res.statusCode();
+            return "UP".equals(status) ? new Health("connected", "the events server answers (UP)")
+                    : new Health("unreachable", "the events server answers " + status);
+        } catch (IOException e) {
+            return new Health("unreachable", "the events server cannot be reached: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Health("unreachable", "interrupted");
+        }
+    }
+
     /** @return a ticket for a person with no roles or groups */
     Ticket mint(String user) {
         return mint(user, List.of(), List.of());

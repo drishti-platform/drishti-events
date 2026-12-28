@@ -11,10 +11,12 @@ The first version: a standalone server for signals between the applications of o
   only on a group's channel, for its members; anything else is refused.
 - **Signals where a WebSocket cannot pass.** The same contract over Server-Sent Events: `POST /events/stream` opens the stream (the
   token in `Authorization`, never a cookie), `POST /events/send` takes the page's frames; same checks, same channels, same switches.
+- **An operator's health line from the Java client.** `EventsTickets.health()` says connected or unreachable, in words, within two seconds.
 - **The server names the sender.** Every message's `source` is the publishing application (from its registered origin) or service.
 - **Sign in with the host applications' identity provider, checked simply.** RS256 access tokens only, keys only from the provider's
   JWKS address, then issuer, audience, expiry and not-before with a small clock skew, and the person from one claim; nothing else. Roles
-  and groups from configured claims; a fresh token asked before expiry.
+  and groups from configured claims gate the group channels and the rules; only names that are one topic segment count, so a claimed
+  wildcard opens nothing. A fresh token asked before expiry.
 - **Tickets for applications with their own sign-in.** `POST /api/v1/tickets` with an application key; realms keep user ids apart.
 - **Service publishers.** A back end publishes to group topics with a key, without a browser.
 - **SHARE and RECEIVE switches per person, enforced by the server.** One pair for all applications, remembered on the server, changed

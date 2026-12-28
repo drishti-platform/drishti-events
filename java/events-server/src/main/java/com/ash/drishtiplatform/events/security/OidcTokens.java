@@ -30,12 +30,15 @@ import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
 import com.ash.drishtiplatform.events.config.EventsProperties;
 import com.ash.drishtiplatform.events.protocol.Frames;
+import com.ash.drishtiplatform.events.protocol.Topics;
 import com.fasterxml.jackson.databind.JsonNode;
 
 /**
@@ -53,7 +56,12 @@ import com.fasterxml.jackson.databind.JsonNode;
  * <li>{@code exp} is present and not past, {@code nbf} (when present) not ahead, each with the configured clock skew (default 60 s).</li>
  * <li>The person is the value of one configured claim (default {@code sub}); it must be a non-empty string.</li>
  * </ol>
- * The roles and groups claims are then read as they are (they name the person's roles and groups for the rules; they are not checks).
+ * Then the roles and groups claims (defaults {@code roles} and {@code groups}; a dotted path such as {@code realm_access.roles} reaches
+ * inside an object). They are what gates the rest: a group channel {@code group.<name>.*} is open only to a token whose groups claim
+ * names that group, and the rules' {@code role:<name>} entries match the roles claim. Each claim is absent, a string (names apart by spaces or commas)
+ * or a list of strings; a name counts only when it is one topic segment (letters, digits and {@code _ - : ~}), so a claimed {@code >},
+ * {@code *}, {@code fx.desk} or a number opens nothing. Any other shape (an object, a number) counts as no names. A token with no groups
+ * reaches only its person's own channel {@code me.*}.
  */
 public final class OidcTokens {
 
@@ -162,8 +170,9 @@ public final class OidcTokens {
         if (!who.isTextual() || who.asText().isEmpty()) {
             throw refused("the token names no person");
         }
-        return new Principal(Principal.Kind.PERSON, "oidc", who.asText(), TicketService.strings(claim(p, settings.rolesClaim())),
-                TicketService.strings(claim(p, settings.groupsClaim())), null, exp, "oidc");
+        // then the names that gate group channels and the rules: only names that are one topic segment count
+        return new Principal(Principal.Kind.PERSON, "oidc", who.asText(), names(claim(p, settings.rolesClaim())),
+                names(claim(p, settings.groupsClaim())), null, exp, "oidc");
     }
 
     private RSAPublicKey key(String kid) {
@@ -249,6 +258,28 @@ public final class OidcTokens {
             return false;
         }
         return aud.isTextual() && want.equals(aud.asText());
+    }
+
+    /**
+     * @param n a roles or groups claim
+     * @return its names: those of a string (apart by spaces or commas) or the strings of a list, each kept only when it is one topic segment; any other shape gives none
+     */
+    static Set<String> names(JsonNode n) {
+        Set<String> out = new LinkedHashSet<>();
+        if (n.isTextual()) {
+            for (String x : n.asText().split("[\\s,]+")) {
+                if (Topics.isSegment(x)) {
+                    out.add(x);
+                }
+            }
+        } else if (n.isArray()) {
+            n.forEach(x -> {
+                if (x.isTextual() && Topics.isSegment(x.asText())) {
+                    out.add(x.asText());
+                }
+            });
+        }
+        return Set.copyOf(out);
     }
 
     /** A claim by name, or by a dotted path such as realm_access.roles. */

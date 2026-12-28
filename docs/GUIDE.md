@@ -70,8 +70,14 @@ sub-protocol `bearer.<base64url token>`). The check is deliberately small, done 
 5. `exp` is present and not past, and `nbf` (when present) not ahead, each allowing `clock-skew-seconds` (default 60).
 6. The person is the value of `subject-claim` (default `sub`), a non-empty string.
 
-Nothing else is checked. The roles and groups are then read from the claims you name: they feed the rules and the group channels; they
-are not checks of the token.
+Nothing else is checked in the token itself. Then the roles and groups are read from the claims you name (`roles-claim`, `groups-claim`;
+each a list of strings, or one string of names apart by spaces or commas), and they gate what the person reaches:
+
+- a group channel `group.<name>.*` is open, for subscribing and publishing, only to a token whose groups claim names that group; a token
+  with no groups reaches only its person's own channel `me.*`;
+- the rules' `role:<name>` entries match the roles claim;
+- a name counts only when it is one topic segment (letters, digits and `_ - : ~`): a claimed `>`, `*`, `fx.desk`, a number or an object
+  opens nothing.
 
 ```yaml
 drishti:

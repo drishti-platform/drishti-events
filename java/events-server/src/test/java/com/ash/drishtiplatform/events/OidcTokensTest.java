@@ -89,6 +89,19 @@ class OidcTokensTest {
     }
 
     @Test
+    void onlyNamesThatAreOneTopicSegmentGateGroupChannelsAndRules() throws Exception {
+        Principal p = check.check(rs256(claims("groups", List.of("fx", ">", "*", "fx.desk", "", 7, Map.of("a", 1), "rates-2"),
+                "realm_access", Map.of("roles", List.of("trader", "desk.fx", "risk_viewer")))));
+        assertEquals(java.util.Set.of("fx", "rates-2"), p.groups(), "a claimed wildcard, dotted name, number or object opens no channel");
+        assertEquals(java.util.Set.of("trader", "risk_viewer"), p.roles());
+        assertEquals(java.util.Set.of("fx", "rates"), check.check(rs256(claims("groups", "fx, rates"))).groups(), "names apart by commas or spaces");
+        assertTrue(check.check(rs256(claims("groups", Map.of("fx", true)))).groups().isEmpty(), "an object is no names");
+        assertTrue(check.check(rs256(claims("groups", 5))).groups().isEmpty(), "a number is no names");
+        Principal none = check.check(rs256(claims("groups", null, "realm_access", null)));
+        assertTrue(none.groups().isEmpty() && none.roles().isEmpty(), "no claims: the person's own channel only");
+    }
+
+    @Test
     void onlyRs256IsAccepted() throws Exception {
         String good = rs256(claims());
         String payload = good.split("\\.")[1];

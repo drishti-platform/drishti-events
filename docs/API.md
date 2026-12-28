@@ -144,3 +144,4 @@ client.close();
 | `EventsMessage` | id, topic, data (Jackson `JsonNode`), source, stream, seq, key, kind, time, retained, replayed |
 | `EventsException` | `code()`, `retry()`, the server's words |
 | `EventsTickets` | `new EventsTickets(baseUri, appKey).mint(user, roles, groups)` → `Ticket(token, expiresAt)`; 2-second timeout |
+| `EventsTickets.health()` | `Health(state, words)`: `connected` when the public `/health` says UP, else `unreachable` with the reason; never throws, 2 seconds at most (for an operator's health page) |
