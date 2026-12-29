@@ -17,12 +17,11 @@ What this version does not do, so nobody has to find out by trying.
 - **The live tail** is read by the admin page every two seconds over HTTP (no WebSocket of its own), so the Elements events inspector
   does not attach to it.
 - **A slow client** is closed with 1008 and no `bye` frame.
-- **The wss:// check** trusts the `X-Forwarded-Proto` header: it guards against a misconfigured deployment, it is not an access control.
 - **One switch pair per person across all applications;** a different pair per application is not offered.
 - **The Java client** keeps no outbox: a publish while disconnected fails at once.
 - **OIDC tokens are RS256 only.** Tokens signed with RS384, RS512, PS256/384/512, ES256/384/512, EdDSA or HMAC are refused; configure
   the identity provider to sign access tokens with RS256. Keys come only from the JWKS address (no JWKS file, no keys in the token).
-- **Only `X-Forwarded-For` is read, and only from listed proxies** (`trusted-proxies`). The `Forwarded` header and the PROXY protocol
+- **Only `X-Forwarded-For` and `X-Forwarded-Proto` are read, and only from listed proxies** (`trusted-proxies`). The `Forwarded` header and the PROXY protocol
   are not read.
 - **Identity tokens are told apart from access tokens only by audience and authorised party.** Give the console's client id as
   `id-token-audience`, distinct from the Events audience.

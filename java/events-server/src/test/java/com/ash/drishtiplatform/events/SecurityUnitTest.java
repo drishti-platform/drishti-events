@@ -15,6 +15,7 @@
  */
 package com.ash.drishtiplatform.events;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -319,5 +320,15 @@ class SecurityUnitTest {
         for (String bad : List.of("proxy.example.org", "10.0.0.0/0", "10.0.0.0/33", "10.0.0/8", "1", "fd00::/x")) {
             assertThrows(IllegalStateException.class, () -> new ClientAddress(List.of(bad)), bad);
         }
+    }
+
+    @Test
+    void forwardedProtoIsBelievedOnlyFromTrustedProxies() {
+        assertFalse(new ClientAddress(List.of()).forwardedHttps("127.0.0.1", List.of("https")), "by default no header is read");
+        ClientAddress c = new ClientAddress(List.of("10.0.0.5"));
+        assertFalse(c.forwardedHttps("198.51.100.7", List.of("https")), "an unlisted peer");
+        assertTrue(c.forwardedHttps("10.0.0.5", List.of("https")));
+        assertFalse(c.forwardedHttps("10.0.0.5", List.of("https, http")), "the proxy's own value counts");
+        assertFalse(c.forwardedHttps("10.0.0.5", List.of()));
     }
 }

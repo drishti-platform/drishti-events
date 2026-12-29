@@ -99,7 +99,7 @@ public class SseController {
                     "address", PortFilter.client(req)));
             return refuse(res, 403, "this origin is not registered");
         }
-        if (!props.allowInsecure() && !req.isSecure() && !"https".equalsIgnoreCase(req.getHeader("X-Forwarded-Proto"))) {
+        if (!props.allowInsecure() && !PortFilter.secure(req)) {
             return refuse(res, 403, "this server takes https:// only");
         }
         if (body == null || body.length() > props.limits().frameBytes()) {

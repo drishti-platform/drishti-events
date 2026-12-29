@@ -43,6 +43,9 @@ public final class PortFilter extends OncePerRequestFilter {
 
     private static final String CLIENT = PortFilter.class.getName() + ".client";
 
+    private static final String SECURE = PortFilter.class.getName() + ".secure";
+    private static final ThreadLocal<Boolean> SECURE_NOW = new ThreadLocal<>();
+
     private final long bodyBytes;
     private final ClientAddress clients;
 
@@ -60,6 +63,16 @@ public final class PortFilter extends OncePerRequestFilter {
     /** @return the address of the request this thread is handling inside the filter, or null */
     public static String currentAddress() {
         return ADDRESS.get();
+    }
+
+    /** @return true when the request came over TLS to this server, or to a trusted proxy that says so */
+    public static boolean secure(HttpServletRequest req) {
+        return req.isSecure() || Boolean.TRUE.equals(req.getAttribute(SECURE));
+    }
+
+    /** @return {@link #secure} of the request this thread is handling inside the filter; false outside it */
+    public static boolean currentSecure() {
+        return Boolean.TRUE.equals(SECURE_NOW.get());
     }
 
     @Override
@@ -80,10 +93,13 @@ public final class PortFilter extends OncePerRequestFilter {
         String address = clients.resolve(req.getRemoteAddr(), Collections.list(req.getHeaders("X-Forwarded-For")));
         req.setAttribute(CLIENT, address);
         ADDRESS.set(address);
+        req.setAttribute(SECURE, clients.forwardedHttps(req.getRemoteAddr(), Collections.list(req.getHeaders("X-Forwarded-Proto"))));
+        SECURE_NOW.set(secure(req));
         try {
             chain.doFilter(r, res);
         } finally {
             ADDRESS.remove();
+            SECURE_NOW.remove();
         }
     }
 

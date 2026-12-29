@@ -20,8 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The address of the client behind a request, for the wrong-key counts and the audit trail. By default it is the TCP peer and no header
- * is read. Only when the peer is listed in {@code drishti.events.trusted-proxies} is {@code X-Forwarded-For} read, from the right: each
+ * What a trusted proxy says about a request: the client's address, for the wrong-key counts and the audit trail, and whether the client
+ * came over TLS. By default the address is the TCP peer and no header is read. Only when the peer is listed in {@code drishti.events.trusted-proxies} is {@code X-Forwarded-For} read, from the right: each
  * listed address is one more proxy; the first address not listed is the client. Anything a client wrote further left is never reached.
  */
 public final class ClientAddress {
@@ -91,6 +91,19 @@ public final class ClientAddress {
             }
         }
         return client;
+    }
+
+    /**
+     * @param peer the TCP peer of the request
+     * @param forwardedProto the values of every {@code X-Forwarded-Proto} header line, in the order received
+     * @return true only when the peer is a trusted proxy and the last value, the one that proxy wrote, is {@code https}
+     */
+    public boolean forwardedHttps(String peer, List<String> forwardedProto) {
+        if (!trusts(literal(peer))) {
+            return false;
+        }
+        String[] values = String.join(",", forwardedProto).split(",", -1);
+        return "https".equalsIgnoreCase(values[values.length - 1].trim());
     }
 
     private boolean trusts(InetAddress a) {

@@ -118,8 +118,7 @@ public final class HandshakeConfigurator extends ServerEndpointConfig.Configurat
                 }
             }
         }
-        String scheme = request.getRequestURI() == null ? null : request.getRequestURI().getScheme();
-        boolean insecure = !props.allowInsecure() && !"wss".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(first(request, "X-Forwarded-Proto"));
+        boolean insecure = !props.allowInsecure() && !PortFilter.currentSecure();
         sec.getUserProperties().put(EventsEndpoint.HANDSHAKE,
                 new Broker.Handshake(origin, origin == null ? null : registry.appForOrigin(origin), service, refused, bearer, insecure, PortFilter.currentAddress()));
     }

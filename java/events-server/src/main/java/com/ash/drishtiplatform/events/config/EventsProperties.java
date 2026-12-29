@@ -39,7 +39,7 @@ public record EventsProperties(
         @DefaultValue("false") boolean allowMissingOrigin,
         @Doc("A URL path prefix for every address (for a proxy that serves the server under a sub-path), for example /signals. Empty: none.")
         @DefaultValue("") String basePath,
-        @Doc("The proxies (IP addresses or CIDR ranges) whose X-Forwarded-For header is believed, for the wrong-key counts, the audit trail and the admin screen. Empty (the default): no header is read and the address is the TCP peer. List only proxies you run that append the client's address to the header.")
+        @Doc("The proxies (IP addresses or CIDR ranges) whose X-Forwarded-For and X-Forwarded-Proto headers are believed: the client address for the wrong-key counts, the audit trail and the admin screen, and https as TLS when allow-insecure is off. Empty (the default): no header is read and the address is the TCP peer. List only proxies you run that append the client's address to X-Forwarded-For and set X-Forwarded-Proto.")
         @DefaultValue List<String> trustedProxies,
         @Doc("The public listener.") @Name("public") @DefaultValue Listener publicListener,
         @Doc("The admin listener and screen.") @DefaultValue Admin admin,

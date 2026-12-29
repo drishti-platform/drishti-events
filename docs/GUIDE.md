@@ -36,7 +36,8 @@ parameters, backslashes, empty, `.` or `..` segments) is refused with 400 before
 serves the server under a sub-path, set `drishti.events.base-path` (for example `/signals`). Set `public.advertised-url` to the address
 applications use (`wss://events.example.org/events`); it appears in the admin screen.
 
-**TLS.** Browsers on `https` pages need `wss://`. Terminate TLS at a proxy (forwarding `X-Forwarded-Proto: https`) or at the server
+**TLS.** Browsers on `https` pages need `wss://`. Terminate TLS at a proxy (listed in `drishti.events.trusted-proxies`, section 5, and
+sending `X-Forwarded-Proto: https`; from any other peer the header is ignored) or at the server
 (Spring Boot's `server.ssl.*`). A `ws://` connection is refused unless `drishti.events.allow-insecure=true`, which is for a demo on one
 machine only.
 
@@ -125,7 +126,8 @@ with tokens, which are not counted.
 **Behind a proxy.** List the proxies you run in `drishti.events.trusted-proxies` (IP addresses or CIDR ranges; empty by default). When
 the TCP peer is listed, the client's address is read from `X-Forwarded-For`, from the right, past every listed address; that address is
 the one counted, written in the audit trail and shown in the admin screen. From any other peer the header is ignored, so a caller cannot
-choose the address it is counted under. A listed proxy must append the address it received the request from.
+choose the address it is counted under. A listed proxy must append the address it received the request from. The same list decides
+whether `X-Forwarded-Proto: https` counts as TLS.
 
 ```yaml
 drishti:
