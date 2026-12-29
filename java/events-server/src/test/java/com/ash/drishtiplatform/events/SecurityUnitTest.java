@@ -1,0 +1,176 @@
+/*
+ * Drishti Events · signals between the applications of one person or one group.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.events;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+
+import com.ash.drishtiplatform.events.admin.AdminAuth;
+import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.security.AuthException;
+import com.ash.drishtiplatform.events.security.OidcTokens;
+import com.ash.drishtiplatform.events.security.Registry;
+import com.ash.drishtiplatform.events.transport.RateLimiter;
+
+/** The security checks of docs/SECURITY_CHECKS.md that need no server: key lengths, realm names, the rate limiter, the JWKS read. */
+class SecurityUnitTest {
+
+    private static final String GOOD_KEY = "k".repeat(32);
+
+    private static EventsProperties props(Map<String, String> m) {
+        return new Binder(new MapConfigurationPropertySource(m)).bindOrCreate("drishti.events", EventsProperties.class);
+    }
+
+    private static Registry registry(Map<String, String> settings, Map<String, String> env) {
+        EventsProperties p = props(settings);
+        return new Registry(p.apps(), p.services(), env::get);
+    }
+
+    @Test
+    void keysShorterThan32CharactersAreRefusedAtStart() {
+        Map<String, String> app = Map.of("drishti.events.apps[0].id", "blotter", "drishti.events.apps[0].origins[0]", "https://b.test",
+                "drishti.events.apps[0].key-env", "B_KEY");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> registry(app, Map.of("B_KEY", "short-key-123")));
+        assertTrue(e.getMessage().contains("B_KEY") && !e.getMessage().contains("short-key-123"), "names the variable, never the key: " + e.getMessage());
+        assertDoesNotThrow(() -> registry(app, Map.of("B_KEY", GOOD_KEY)));
+        Map<String, String> svc = Map.of("drishti.events.services[0].name", "runner", "drishti.events.services[0].key-env", "R_KEY");
+        assertThrows(IllegalArgumentException.class, () -> registry(svc, Map.of("R_KEY", "x".repeat(31))));
+        assertDoesNotThrow(() -> registry(svc, Map.of("R_KEY", GOOD_KEY)));
+        EventsProperties.Admin admin = props(Map.of()).admin();
+        assertThrows(IllegalArgumentException.class, () -> new AdminAuth(admin, "admin-key-1", null, false, System::currentTimeMillis));
+        assertDoesNotThrow(() -> new AdminAuth(admin, GOOD_KEY, null, false, System::currentTimeMillis));
+    }
+
+    @Test
+    void realmNamesAreCheckedAndTheServersOwnRealmsAreReserved() {
+        for (String bad : List.of("oidc", "service", "Desk Team", "desk:a", "", "a".repeat(65))) {
+            Map<String, String> m = new HashMap<>(Map.of("drishti.events.apps[0].id", "blotter", "drishti.events.apps[0].origins[0]", "https://b.test"));
+            m.put("drishti.events.apps[0].realm", bad);
+            assertThrows(IllegalArgumentException.class, () -> registry(m, Map.of()), "realm '" + bad + "'");
+        }
+        for (String good : List.of("default", "desk", "risk-desk.ny_1")) {
+            assertDoesNotThrow(() -> registry(Map.of("drishti.events.apps[0].id", "blotter", "drishti.events.apps[0].origins[0]", "https://b.test",
+                    "drishti.events.apps[0].realm", good), Map.of()));
+        }
+    }
+
+    @Test
+    void theRateLimiterIsSafeWhenSeveralThreadsShareIt() throws Exception {
+        RateLimiter r = new RateLimiter(1, 100, 0);
+        AtomicInteger allowed = new AtomicInteger();
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        for (int t = 0; t < 8; t++) {
+            pool.submit(() -> {
+                go.await();
+                for (int i = 0; i < 20_000; i++) {
+                    if (r.take(0)) {
+                        allowed.incrementAndGet();
+                    }
+                }
+                return null;
+            });
+        }
+        go.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+        assertEquals(100, allowed.get(), "exactly the burst is allowed at one instant, whatever the threads");
+    }
+
+    @Test
+    void anUnreachableIdentityProviderIsAskedAgainOnlyAfterAPause() throws Exception {
+        EventsProperties.Oidc s = new EventsProperties.Oidc(true, "https://idp.test", "drishti-events", "https://idp.test/jwks", "sub", "roles",
+                "groups", 60, 60);
+        AtomicInteger fetches = new AtomicInteger();
+        long[] now = {1_800_000_000_000L};
+        OidcTokens check = new OidcTokens(s, false, () -> now[0], uri -> {
+            fetches.incrementAndGet();
+            throw new IOException("down");
+        });
+        String token = new TestTokens().person("alice", List.of(), List.of(), now[0] / 1000 + 300);
+        for (int i = 0; i < 20; i++) {
+            assertThrows(AuthException.class, () -> check.check(token));
+        }
+        assertEquals(1, fetches.get(), "twenty tokens while the provider is down ask it once");
+        now[0] += 4_000;
+        assertThrows(AuthException.class, () -> check.check(token));
+        assertEquals(1, fetches.get(), "still within the first pause (5 s)");
+        now[0] += 1_100;
+        assertThrows(AuthException.class, () -> check.check(token));
+        assertEquals(2, fetches.get(), "asked again after the pause");
+        now[0] += 5_100;
+        assertThrows(AuthException.class, () -> check.check(token));
+        assertEquals(2, fetches.get(), "the pause doubles after each failure in a row");
+    }
+
+    @Test
+    void theJwksReadStopsAtItsCap() throws Exception {
+        AtomicLong written = new AtomicLong();
+        CountDownLatch done = new CountDownLatch(1);
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newSingleThreadExecutor());
+        server.createContext("/jwks", x -> {
+            try {
+                x.sendResponseHeaders(200, 0);
+                OutputStream out = x.getResponseBody();
+                byte[] chunk = new byte[64 * 1024];
+                java.util.Arrays.fill(chunk, (byte) ' ');
+                for (int i = 0; i < 1024; i++) {
+                    out.write(chunk);
+                    written.addAndGet(chunk.length);
+                }
+                out.close();
+            } catch (IOException e) {
+                // the client stopped reading: expected
+            } finally {
+                done.countDown();
+                x.close();
+            }
+        });
+        server.start();
+        try {
+            EventsProperties.Oidc s = new EventsProperties.Oidc(true, "https://idp.test", "drishti-events",
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/jwks", "sub", "roles", "groups", 60, 60);
+            OidcTokens check = new OidcTokens(s, true, System::currentTimeMillis);
+            String token = new TestTokens().person("alice", List.of(), List.of(), System.currentTimeMillis() / 1000 + 300);
+            assertThrows(AuthException.class, () -> check.check(token));
+            assertTrue(check.lastError() != null && check.lastError().contains("1 MB"), String.valueOf(check.lastError()));
+            done.await(10, TimeUnit.SECONDS);
+            assertTrue(written.get() < 24L * 1024 * 1024, "the server could write only about the cap before the read stopped: " + written.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+}

@@ -64,12 +64,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @AutoConfigureObservability(tracing = false)
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, classes = EventsApplication.class, properties = {
-    "drishti.events.public.port=0", "drishti.events.public.address=127.0.0.1", "drishti.events.admin.port=0",
+    "drishti.events.public.port=19650", "drishti.events.public.address=127.0.0.1", "drishti.events.admin.port=19651",
     "drishti.events.allow-insecure=true", "drishti.events.rules-check-seconds=0",
     "drishti.events.limits.subs=5", "drishti.events.limits.publish-per-second=20", "drishti.events.limits.publish-burst=40",
     "drishti.events.limits.data-bytes=2048",
     "drishti.events.apps[0].id=blotter", "drishti.events.apps[0].origins[0]=http://blotter.test", "drishti.events.apps[0].key-env=TEST_BLOTTER_KEY",
-    "drishti.events.apps[0].realm=desk",
+    "drishti.events.apps[0].realm=desk", "drishti.events.apps[0].groups[0]=fx", "drishti.events.apps[0].groups[1]=rates",
     "drishti.events.apps[1].id=risk-card", "drishti.events.apps[1].origins[0]=http://risk.test", "drishti.events.apps[1].key-env=TEST_RISK_KEY",
     "drishti.events.apps[1].realm=desk",
     "drishti.events.apps[2].id=other", "drishti.events.apps[2].origins[0]=http://other.test", "drishti.events.apps[2].realm=elsewhere",
@@ -79,8 +79,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
     "drishti.events.admin.key-env=TEST_ADMIN_KEY", "drishti.events.admin.tail-show-data-topics[0]=group.fx.open.>",
     "drishti.events.oidc.enabled=true", "drishti.events.oidc.issuer=https://idp.test", "drishti.events.oidc.audience=drishti-events",
     "drishti.events.tickets.secret-env=TEST_TICKET_SECRET",
-    "TEST_BLOTTER_KEY=blotter-app-key-0123456789", "TEST_RISK_KEY=risk-app-key-0123456789", "TEST_RUNNER_KEY=runner-svc-key-0123456789",
-    "TEST_ADMIN_KEY=admin-key-0123456789", "TEST_TICKET_SECRET=ticket-secret-0123456789-0123456789"})
+    "TEST_BLOTTER_KEY=blotter-app-key-0123456789-0123456789abcdef", "TEST_RISK_KEY=risk-app-key-0123456789-0123456789abcdef", "TEST_RUNNER_KEY=runner-svc-key-0123456789-0123456789abcdef",
+    "TEST_ADMIN_KEY=admin-key-0123456789-0123456789abcdef", "TEST_TICKET_SECRET=ticket-secret-0123456789-0123456789"})
 class EventsServerTest {
 
     private static final String MARK = "PAYLOAD-MARKER-7f3a";
@@ -138,7 +138,7 @@ class EventsServerTest {
     }
 
     private String ticket(String user, List<String> roles, List<String> groups) {
-        return new EventsTickets(URI.create("http://127.0.0.1:" + ports.publicPort()), "blotter-app-key-0123456789").mint(user, roles, groups).token();
+        return new EventsTickets(URI.create("http://127.0.0.1:" + ports.publicPort()), "blotter-app-key-0123456789-0123456789abcdef").mint(user, roles, groups).token();
     }
 
     private EventsClient client(String origin, String token) {
@@ -259,7 +259,7 @@ class EventsServerTest {
         assertEquals("forbidden", refused.code());
         assertEquals("forbidden", refusal(outsider.publish("group.fx.ctx.x", 1)).code());
 
-        EventsClient svc = EventsClient.builder(ws()).serviceKey("runner-svc-key-0123456789").reconnect(false).build();
+        EventsClient svc = EventsClient.builder(ws()).serviceKey("runner-svc-key-0123456789-0123456789abcdef").reconnect(false).build();
         clients.add(svc);
         svc.connect().get(5, TimeUnit.SECONDS);
         svc.publish("group.fx.run.finished", Map.of("run", "R-42"), null, "run.finished").get(5, TimeUnit.SECONDS);
@@ -288,7 +288,7 @@ class EventsServerTest {
 
     @Test
     void theJavaClientSaysWhetherTheServerAnswers() throws Exception {
-        EventsTickets.Health up = new EventsTickets(URI.create("http://127.0.0.1:" + ports.publicPort()), "blotter-app-key-0123456789").health();
+        EventsTickets.Health up = new EventsTickets(URI.create("http://127.0.0.1:" + ports.publicPort()), "blotter-app-key-0123456789-0123456789abcdef").health();
         assertEquals("connected", up.state(), up.words());
         int closed;
         try (java.net.ServerSocket s = new java.net.ServerSocket(0)) {
@@ -449,7 +449,7 @@ class EventsServerTest {
         assertEquals("{\"status\":\"UP\"}", httpCall("GET", pub, "/health", null, null).body());
         assertEquals(401, httpCall("GET", admin, "/admin/api/v1/connections", null, null).statusCode());
         assertEquals(401, httpCall("POST", admin, "/admin/api/v1/session", null, "{\"key\":\"wrong\"}").statusCode());
-        HttpResponse<String> s = httpCall("POST", admin, "/admin/api/v1/session", null, "{\"key\":\"admin-key-0123456789\"}");
+        HttpResponse<String> s = httpCall("POST", admin, "/admin/api/v1/session", null, "{\"key\":\"admin-key-0123456789-0123456789abcdef\"}");
         assertEquals(204, s.statusCode());
         String cookie = s.headers().firstValue("Set-Cookie").orElseThrow();
         assertTrue(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"), cookie);
@@ -495,7 +495,7 @@ class EventsServerTest {
             }).reduce("", String::concat);
         }
         assertTrue(audit.contains("\"event\":\"connect\"") && audit.contains("\"event\":\"ticket\"") && audit.contains("\"event\":\"admin.signin\""));
-        for (String secret : List.of(MARK, jack, "blotter-app-key-0123456789", "runner-svc-key-0123456789", "admin-key-0123456789",
+        for (String secret : List.of(MARK, jack, "blotter-app-key-0123456789-0123456789abcdef", "runner-svc-key-0123456789-0123456789abcdef", "admin-key-0123456789-0123456789abcdef",
                 "ticket-secret-0123456789-0123456789", session.substring(session.indexOf('=') + 1))) {
             assertFalse(logs.contains(secret), "a secret or payload in the logs");
             assertFalse(audit.contains(secret), "a secret or payload in the audit");
