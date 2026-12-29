@@ -103,7 +103,7 @@ public record EventsProperties(
             @Doc("Frames a second per connection, of every kind (hello, sub, unsub, pub, replay, auth, ping, ...); above the rate and its burst the connection is closed (limit.rate). Publishes also keep their own lower rate.")
             @DefaultValue("100") int framesPerSecond,
             @Doc("Frames allowed at once above frames-per-second.") @DefaultValue("200") int framesBurst,
-            @Doc("Wrong keys (application, service or admin) from one address within the window after which that address is refused (429) until the window ends, even with a right key.")
+            @Doc("Wrong keys (application, service or admin) from one address within the window after which that address is refused (429) until the window ends, even with a right key. The address is the TCP peer (an IPv6 address counts by its /64): application back ends and services must reach the server directly, not through the proxy the browsers use, or one caller's wrong keys pause everyone behind that proxy. Forwarded addresses are not read.")
             @DefaultValue("10") int keyFailures,
             @Doc("The window, in seconds, of key-failures; it starts at the first wrong key from the address.") @DefaultValue("60") int keyFailureWindowSeconds) {
     }
@@ -165,7 +165,7 @@ public record EventsProperties(
             @DefaultValue List<String> groups,
             @Doc("Tickets of this application only for the person of an identity token: POST /api/v1/tickets must carry idToken (an OIDC token of the configured issuer), and the person, roles and groups come from it, never from the request. Needs OIDC on.")
             @DefaultValue("false") boolean requireIdToken,
-            @Doc("The audience (aud) the application's identity tokens carry, usually its OIDC client id. Empty: the OIDC audience setting.")
+            @Doc("The audience (aud) the application's identity tokens carry: its OIDC client id. Required with require-id-token; empty: the application takes no identity token. When a token names several audiences, its azp must equal this.")
             @DefaultValue("") String idTokenAudience) {
     }
 

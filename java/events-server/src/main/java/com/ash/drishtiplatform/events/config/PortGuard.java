@@ -29,9 +29,10 @@ import org.apache.coyote.ActionCode;
  * Keeps the two ports apart, inside the servlet container before any filter, servlet or WebSocket upgrade:
  * <ol>
  * <li>A request path that is not plain is refused (400): percent-encoding of any kind, path parameters ({@code ;}), backslashes, empty
- *     segments and dot segments are never needed by this server, so they are not interpreted.</li>
+ *     segments and segments ending in a dot are never needed by this server, so they are not interpreted. A path outside the base path
+ *     is 404.</li>
  * <li>The side is decided by the connector that accepted the connection (the admin connector or not), never by a header; the path is the
- *     decoded, normalised path the servlet container routes. The admin connector serves only {@code /admin} and {@code /actuator}; every
+ *     decoded, normalised path the servlet container routes (first segment without case). The admin connector serves only {@code /admin} and {@code /actuator}; every
  *     other connector serves everything else and never those (404).</li>
  * <li>A declared body length over {@code limits.body-bytes} is refused (413) before any of the body is read, and the connection is closed
  *     without reading the rest.</li>
@@ -64,7 +65,11 @@ public final class PortGuard extends ValveBase {
         }
         String decoded = request.getDecodedRequestURI();
         String ctx = request.getContextPath() == null ? "" : request.getContextPath();
-        String path = decoded != null && decoded.startsWith(ctx) ? decoded.substring(ctx.length()) : "";
+        if (decoded == null || !decoded.startsWith(ctx) || (decoded.length() > ctx.length() && decoded.charAt(ctx.length()) != '/')) {
+            refuse(request, response, HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        String path = decoded.substring(ctx.length());
         boolean onAdmin = ports.isAdmin(request.getConnector());
         if (isAdminPath(path) != onAdmin) {
             refuse(request, response, HttpServletResponse.SC_NOT_FOUND);
@@ -90,12 +95,15 @@ public final class PortGuard extends ValveBase {
      * @return whether it belongs to the admin side
      */
     public static boolean isAdminPath(String path) {
-        return path.equals("/admin") || path.startsWith("/admin/") || path.equals("/actuator") || path.startsWith("/actuator/");
+        // the first segment without case: a case-insensitive file system must not serve admin files on the public side
+        int end = path.indexOf('/', 1);
+        String first = (end < 0 ? path : path.substring(0, end)).toLowerCase(java.util.Locale.ROOT);
+        return first.equals("/admin") || first.equals("/actuator");
     }
 
     /**
      * @param raw the request path as sent (not decoded)
-     * @return whether it is plain: starts with a slash, printable ASCII without {@code % ; \}, no empty, {@code .} or {@code ..} segment
+     * @return whether it is plain: starts with a slash, printable ASCII without {@code % ; \}, no empty segment, no segment ending in a dot
      */
     public static boolean plain(String raw) {
         if (raw == null || raw.isEmpty() || raw.charAt(0) != '/') {
@@ -111,7 +119,8 @@ public final class PortGuard extends ValveBase {
         for (int i = 0; i < segments.length; i++) {
             String s = segments[i];
             boolean last = i == segments.length - 1;
-            if ((s.isEmpty() && !last) || s.equals(".") || s.equals("..")) {
+            // a segment ending in a dot (".", "..", "admin.") may name another file on some file systems
+            if ((s.isEmpty() && !last) || s.endsWith(".")) {
                 return false;
             }
         }

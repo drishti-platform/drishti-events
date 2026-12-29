@@ -419,7 +419,10 @@ class EventsServerTest {
         try (SseStream refused = SseStream.open(http, stream, "http://nowhere.test", kim, body)) {
             assertEquals(403, refused.status, "an unregistered origin");
         }
-        try (SseStream bad = SseStream.open(http, stream, "http://risk.test", "not-a-token", body)) {
+        try (SseStream key = SseStream.open(http, stream, "http://risk.test", "not-a-token-and-not-a-key", body)) {
+            assertEquals(401, key.status, "a bearer that is not a signed token is a key, checked and counted at once");
+        }
+        try (SseStream bad = SseStream.open(http, stream, "http://risk.test", "eyJhbGciOiJIUzI1NiJ9.e30.c2ln", body)) {
             assertEquals("auth.required", bad.next("bye").path("code").asText());
             long until = System.currentTimeMillis() + 5000;
             while (!bad.ended && System.currentTimeMillis() < until) {

@@ -32,6 +32,7 @@ import com.ash.drishtiplatform.events.audit.Audit;
 import com.ash.drishtiplatform.events.config.EventsProperties;
 import com.ash.drishtiplatform.events.health.EventsMetrics;
 import com.ash.drishtiplatform.events.protocol.Frames;
+import com.ash.drishtiplatform.events.security.KeyAttempts;
 import com.ash.drishtiplatform.events.security.Registry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -57,6 +58,7 @@ public class SseController {
     private final EventsProperties props;
     private final Audit audit;
     private final EventsMetrics metrics;
+    private final KeyAttempts attempts;
 
     /**
      * @param broker the broker
@@ -64,13 +66,15 @@ public class SseController {
      * @param props settings
      * @param audit audit trail
      * @param metrics metrics
+     * @param attempts wrong keys per address
      */
-    public SseController(Broker broker, Registry registry, EventsProperties props, Audit audit, EventsMetrics metrics) {
+    public SseController(Broker broker, Registry registry, EventsProperties props, Audit audit, EventsMetrics metrics, KeyAttempts attempts) {
         this.broker = broker;
         this.registry = registry;
         this.props = props;
         this.audit = audit;
         this.metrics = metrics;
+        this.attempts = attempts;
     }
 
     /**
@@ -109,7 +113,21 @@ public class SseController {
             return refuse(res, 400, "the body must be {hello, subs}");
         }
         String bearer = authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7) ? authorization.substring(7).trim() : null;
-        EventsProperties.Service service = bearer == null ? null : registry.serviceByKey(bearer);
+        EventsProperties.Service service = null;
+        if (bearer != null) {
+            // a key is counted and paused exactly as at the WebSocket handshake; a signed token (three parts) is checked at hello
+            String address = req.getRemoteAddr();
+            if (attempts.blocked(address)) {
+                return refuse(res, 429, "too many wrong keys from this address; try again later");
+            }
+            service = registry.serviceByKey(bearer);
+            if (service == null && bearer.chars().filter(ch -> ch == '.').count() != 2) {
+                attempts.failed(address);
+                metrics.connectionRefused("service-key");
+                audit.write("refused", Map.of("reason", "service-key", "transport", "sse"));
+                return refuse(res, 401, "the service key is not known");
+            }
+        }
         Broker.Handshake hs = new Broker.Handshake(org, app, service, false, service == null ? bearer : null, false);
         SseEmitter emitter = new SseEmitter(0L);
         res.setHeader("Cache-Control", "no-store");

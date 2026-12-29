@@ -137,6 +137,25 @@ public final class OidcTokens {
      * @throws AuthException when refused (the words never contain the token)
      */
     public Principal check(String token, String audience) throws AuthException {
+        return check(token, audience, false);
+    }
+
+    /**
+     * An application's ID token: the same checks with the application's audience, and the authorised party: when the token names
+     * several audiences, or names an authorised party at all, {@code azp} must equal that audience.
+     * @param token the token
+     * @param audience the application's client id
+     * @return the person
+     * @throws AuthException when refused (the words never contain the token)
+     */
+    public Principal checkIdToken(String token, String audience) throws AuthException {
+        return check(token, audience, true);
+    }
+
+    private Principal check(String token, String audience, boolean idToken) throws AuthException {
+        if (audience == null || audience.isBlank()) {
+            throw refused("no audience is configured for this token");
+        }
         // 1. shape and the fixed algorithm
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3) {
@@ -166,6 +185,9 @@ public final class OidcTokens {
         }
         if (!audienceHas(p.path("aud"), audience)) {
             throw refused("the token is not for this audience");
+        }
+        if (idToken && ((p.path("aud").isArray() && p.path("aud").size() > 1) || p.has("azp")) && !audience.equals(p.path("azp").asText(null))) {
+            throw refused("the token's authorised party (azp) is not this application");
         }
         // 5. time, with the fixed skew
         long now = clock.getAsLong();

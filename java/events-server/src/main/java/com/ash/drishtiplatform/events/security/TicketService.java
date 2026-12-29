@@ -78,8 +78,21 @@ public final class TicketService {
      * @return the ticket
      */
     public Ticket mint(String app, String realm, String user, Collection<String> roles, Collection<String> groups) {
+        return mint(app, realm, user, roles, groups, Long.MAX_VALUE);
+    }
+
+    /**
+     * @param app the minting application's id
+     * @param realm its realm
+     * @param user the person's id in the realm
+     * @param roles roles
+     * @param groups groups
+     * @param notAfter ms: the ticket ends no later (the end of the identity token it was minted from)
+     * @return the ticket
+     */
+    public Ticket mint(String app, String realm, String user, Collection<String> roles, Collection<String> groups, long notAfter) {
         long now = clock.getAsLong();
-        long exp = now + ttlMs;
+        long exp = Math.min(now + ttlMs, notAfter);
         ObjectNode h = Frames.JSON.createObjectNode().put("alg", "HS256").put("typ", "JWT");
         ObjectNode p = Frames.JSON.createObjectNode().put("iss", ISSUER).put("typ", "ticket").put("sub", user).put("app", app).put("realm", realm)
                 .put("iat", now / 1000).put("exp", exp / 1000).put("jti", UUID.randomUUID().toString());

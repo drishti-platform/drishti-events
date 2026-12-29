@@ -44,7 +44,8 @@ import com.ash.drishtiplatform.events.security.TokenVerifier;
  * <li>Wrong keys are counted per address ({@link KeyAttempts}); a paused address gets 429.</li>
  * <li>The groups of a ticket must be on the application's {@code groups} list (400 otherwise).</li>
  * <li>With {@code idToken} (always, for an application with {@code require-id-token}) the person, roles and groups come from the identity
- *     token, checked like an OIDC sign-in with the application's audience; groups not on the application's list are dropped.</li>
+ *     token, checked like an OIDC sign-in with the application's {@code id-token-audience} (required; {@code azp} must name it when the
+ *     token has several audiences), and the ticket ends no later than the token; groups not on the application's list are dropped.</li>
  * </ul>
  */
 @RestController
@@ -102,6 +103,7 @@ public class TicketController {
         String user;
         List<String> roles;
         List<String> groups;
+        long notAfter = Long.MAX_VALUE;
         Object idToken = body.get("idToken");
         if (idToken != null) {
             if (!(idToken instanceof String t) || t.isBlank()) {
@@ -110,9 +112,12 @@ public class TicketController {
             if (tokens.oidc() == null) {
                 return ResponseEntity.badRequest().body(Map.of("error", "idToken needs OIDC sign-in, which is off on this server"));
             }
+            if (app.idTokenAudience().isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "this application has no id-token-audience, so it takes no identity token"));
+            }
             Principal p;
             try {
-                p = tokens.oidc().check(t, app.idTokenAudience().isBlank() ? props.oidc().audience() : app.idTokenAudience());
+                p = tokens.oidc().checkIdToken(t, app.idTokenAudience());
             } catch (AuthException e) {
                 audit.write("refused", Map.of("reason", "ticket", "app", app.id(), "detail", e.getMessage()));
                 return ResponseEntity.status(401).body(Map.of("error", "the identity token is not accepted: " + e.getMessage()));
@@ -123,6 +128,7 @@ public class TicketController {
             user = p.subject();
             roles = List.copyOf(p.roles());
             groups = p.groups().stream().filter(app.groups()::contains).sorted().toList();
+            notAfter = p.expiresAt();
         } else {
             if (app.requireIdToken()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "this application gets tickets only for an identity token (idToken)"));
@@ -139,7 +145,7 @@ public class TicketController {
         if (user.isEmpty() || user.length() > 128) {
             return ResponseEntity.badRequest().body(Map.of("error", "user: 1 to 128 characters"));
         }
-        TicketService.Ticket t = tickets.mint(app.id(), app.realm(), user, roles, groups);
+        TicketService.Ticket t = tickets.mint(app.id(), app.realm(), user, roles, groups, notAfter);
         audit.write("ticket", Map.of("app", app.id(), "person", Principal.shortHash(app.realm() + ":" + user), "via", idToken != null ? "id-token" : "key"));
         return ResponseEntity.ok(Map.of("token", t.token(), "expiresAt", t.expiresAt()));
     }

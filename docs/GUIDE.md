@@ -117,12 +117,21 @@ for this call.
 
 A ticket may name only the groups on the application's `groups` list; a request naming another group is refused (400). Keys
 (application, service, admin) are at least 32 characters, or the server does not start. Ten wrong keys from one address within a minute
-(`limits.key-failures`, `limits.key-failure-window-seconds`) pause that address (429) until the minute ends.
+(`limits.key-failures`, `limits.key-failure-window-seconds`) pause that address (429) until the minute ends. The address is the
+TCP peer (an IPv6 address counts by its /64); forwarded-address headers are not read. So **application back ends and services reach
+Events directly, not through the proxy the browsers use**: behind a shared proxy or NAT, one caller's wrong keys would pause every key
+holder on that address. Browsers sign in with tokens, which are not counted, so they may come through the proxy.
 
 **Tickets from an identity token.** An application that signs people in with the identity provider (Drishti's console) should pass the
 person's ID token instead of naming the person: `{"idToken": "..."}`. The server checks it like an OIDC sign-in, with the application's
-`id-token-audience` (its client id), and takes the person, roles and groups from it (groups not on the application's list are dropped).
-With `require-id-token: true` the application can get tickets only this way, so a leaked application key cannot name another person.
+`id-token-audience` (its client id; required, there is no fallback), and takes the person, roles and groups from it (groups not on the
+application's list are dropped). A token naming several audiences must name the application as its authorised party (`azp`). The ticket
+ends no later than the token. With `require-id-token: true` the application can get tickets only this way, so a leaked application key
+cannot name another person; the server does not start when such an application has no `id-token-audience`.
+
+The ticket's person is the token's `subject-claim` in the application's realm. Choose the claim (`oidc.subject-claim`) so that it gives
+the same user id the other applications of that realm name in their tickets; otherwise one person becomes two (and a person signed in
+directly with an OIDC token is in the `oidc` realm, not in the application's).
 
 ## 6. Service publishers
 

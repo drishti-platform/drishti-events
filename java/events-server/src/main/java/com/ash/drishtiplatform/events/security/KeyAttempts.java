@@ -22,13 +22,14 @@ import java.util.function.LongSupplier;
 /**
  * Wrong keys per address: after {@code limit} wrong keys (application, service or admin) from one address within the window, that address
  * is refused until the window ends, even with a right key, so keys cannot be guessed at speed. The window starts at the first wrong key.
- * At most {@value #MAX_ADDRESSES} addresses are tracked; past that, new addresses share one count.
+ * An IPv6 address counts by its /64 (one host usually holds a whole /64). At most {@value #MAX_ADDRESSES} addresses are tracked; past
+ * that, an untracked address is not counted and never paused (fail open: keys are at least 32 characters, so this only stops the table
+ * from pausing everyone at once).
  */
 public final class KeyAttempts {
 
     /** The most addresses tracked one by one. */
     public static final int MAX_ADDRESSES = 10_000;
-    private static final String OVERFLOW = "(other addresses)";
 
     private final int limit;
     private final long windowMs;
@@ -54,7 +55,7 @@ public final class KeyAttempts {
      * @return whether the address is paused now (its keys are not checked)
      */
     public boolean blocked(String address) {
-        Window w = byAddress.get(key(address, false));
+        Window w = byAddress.get(key(address));
         long now = clock.getAsLong();
         return w != null && now - w.start() < windowMs && w.failures() >= limit;
     }
@@ -62,19 +63,41 @@ public final class KeyAttempts {
     /** @param address the caller's address, after a wrong key */
     public void failed(String address) {
         long now = clock.getAsLong();
-        byAddress.compute(key(address, true), (k, w) -> w == null || now - w.start() >= windowMs ? new Window(now, 1) : new Window(w.start(), w.failures() + 1));
-    }
-
-    private String key(String address, boolean adding) {
-        String a = address == null ? "" : address;
-        if (adding && !byAddress.containsKey(a) && byAddress.size() >= MAX_ADDRESSES) {
-            long now = clock.getAsLong();
+        String k = key(address);
+        if (!byAddress.containsKey(k) && byAddress.size() >= MAX_ADDRESSES) {
             byAddress.values().removeIf(w -> now - w.start() >= windowMs);
             if (byAddress.size() >= MAX_ADDRESSES) {
-                return OVERFLOW;
+                return;
             }
         }
-        return !adding && !byAddress.containsKey(a) && byAddress.containsKey(OVERFLOW) && byAddress.size() >= MAX_ADDRESSES ? OVERFLOW : a;
+        byAddress.compute(k, (x, w) -> w == null || now - w.start() >= windowMs ? new Window(now, 1) : new Window(w.start(), w.failures() + 1));
+    }
+
+    /**
+     * @param address a numeric address as the servlet container gives it (IPv4, IPv6, IPv6 in brackets)
+     * @return the counting key: the IPv4 address, or the IPv6 /64 prefix
+     */
+    static String key(String address) {
+        String a = address == null ? "" : address.trim();
+        if (a.startsWith("[") && a.endsWith("]")) {
+            a = a.substring(1, a.length() - 1);
+        }
+        if (a.indexOf(':') < 0) {
+            return a;
+        }
+        int zone = a.indexOf('%');
+        if (zone >= 0) {
+            a = a.substring(0, zone);
+        }
+        try {
+            byte[] b = java.net.InetAddress.ofLiteral(a).getAddress();
+            if (b.length != 16) {
+                return java.net.InetAddress.ofLiteral(a).getHostAddress();
+            }
+            return java.util.HexFormat.of().formatHex(b, 0, 8) + "/64";
+        } catch (IllegalArgumentException e) {
+            return a;
+        }
     }
 
     /** @return addresses tracked now */

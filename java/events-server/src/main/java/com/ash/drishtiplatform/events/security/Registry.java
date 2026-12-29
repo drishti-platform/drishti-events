@@ -76,6 +76,9 @@ public final class Registry {
                         + "dot, dash, underscore, starting with a letter or digit; " + String.join(" and ", RESERVED_REALMS.stream().sorted().toList())
                         + " are the server's own)");
             }
+            if (a.requireIdToken() && (a.idTokenAudience() == null || a.idTokenAudience().isBlank())) {
+                throw new IllegalArgumentException("drishti.events.apps[" + a.id() + "].require-id-token needs id-token-audience (the application's client id)");
+            }
             for (String g : a.groups()) {
                 if (!Topics.isSegment(g)) {
                     throw new IllegalArgumentException("drishti.events.apps[" + a.id() + "].groups: '" + g + "' is not a group name (one topic segment)");

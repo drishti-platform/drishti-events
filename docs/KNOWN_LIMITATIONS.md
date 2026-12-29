@@ -22,3 +22,8 @@ What this version does not do, so nobody has to find out by trying.
 - **The Java client** keeps no outbox: a publish while disconnected fails at once.
 - **OIDC tokens are RS256 only.** Tokens signed with RS384, RS512, PS256/384/512, ES256/384/512, EdDSA or HMAC are refused; configure
   the identity provider to sign access tokens with RS256. Keys come only from the JWKS address (no JWKS file, no keys in the token).
+- **Forwarded addresses are not read.** Wrong keys are counted by the TCP peer address, so application back ends and services must
+  reach the server directly rather than through a shared proxy; a setting that trusts the forwarded address from listed proxies is
+  planned.
+- **Identity tokens are told apart from access tokens only by audience and authorised party.** Give the console's client id as
+  `id-token-audience`, distinct from the Events audience.
