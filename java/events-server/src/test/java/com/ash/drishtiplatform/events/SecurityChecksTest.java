@@ -343,4 +343,69 @@ class SecurityChecksTest {
         String wrongAud = idp.token("RS256", "rsa1", Map.of("iss", "https://idp.test", "aud", "someone-else", "sub", "alice", "exp", exp));
         assertEquals(401, post(pub, "/api/v1/tickets", "Bearer " + CONSOLE_KEY, "{\"idToken\":\"" + wrongAud + "\"}").statusCode());
     }
+
+    // ------------------------------------------------------------------ G3b conditions
+
+    private int streamStatus(String bearer) throws Exception {
+        HttpRequest r = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ports.publicPort() + "/events/stream"))
+                .header("Accept", "text/event-stream").header("Content-Type", "application/json").header("Authorization", "Bearer " + bearer)
+                .POST(HttpRequest.BodyPublishers.ofString("{\"hello\":{\"t\":\"hello\",\"v\":1},\"subs\":[]}")).build();
+        HttpResponse<java.io.InputStream> res = http.sendAsync(r, HttpResponse.BodyHandlers.ofInputStream()).get(5, TimeUnit.SECONDS);
+        res.body().close();
+        return res.statusCode();
+    }
+
+    @Test
+    void streamServiceKeysAreCountedAndPausedLikeTheWebSocket() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            assertEquals(401, streamStatus("wrong-service-key-0123456789-abcdef-" + i), "a wrong key on the stream is refused and counted");
+        }
+        assertEquals(429, streamStatus("wrong-service-key-0123456789-abcdef-x"), "the sixth wrong key in the window");
+        assertEquals(429, post(ports.publicPort(), "/api/v1/tickets", "Bearer " + BLOTTER_KEY, "{\"user\":\"alice\"}").statusCode(),
+                "one count for every entrance");
+        Thread.sleep(2300);
+        assertEquals(200, post(ports.publicPort(), "/api/v1/tickets", "Bearer " + BLOTTER_KEY, "{\"user\":\"alice\"}").statusCode());
+    }
+
+    @Test
+    void adminSpellingsAndUpgradesOnTheWrongPortAreRefused() throws Exception {
+        String cookie = adminCookie();
+        for (String target : List.of("/Admin/api/v1/overview", "/ADMIN/", "/admin./", "/admin./api/v1/overview", "/actuator./prometheus",
+                "/Actuator/prometheus", "/admin/index.html.")) {
+            RawHttp.Answer a = RawHttp.call(ports.publicPort(), "GET", target, new String[] {"Cookie: " + cookie}, null);
+            assertTrue(a.status() == 400 || a.status() == 404, target + " on the public port answered " + a.status());
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> RawSocket.open(URI.create("ws://127.0.0.1:" + ports.adminPort() + "/events"), "http://blotter.test"), "no upgrade on the admin port");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> RawSocket.open(URI.create("ws://127.0.0.1:" + ports.publicPort() + "/admin/api/v1/overview"), "http://blotter.test"),
+                "no upgrade to an admin path on the public port");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> RawSocket.open(URI.create("ws://127.0.0.1:" + ports.publicPort() + "/Events"), "http://blotter.test"),
+                "the WebSocket path is exact");
+    }
+
+    @Test
+    void identityTokensWithSeveralAudiencesNeedAzpAndTicketsEndWithTheToken() throws Exception {
+        int pub = ports.publicPort();
+        long now = System.currentTimeMillis() / 1000;
+        String several = idp.token("RS256", "rsa1", Map.of("iss", "https://idp.test", "aud", List.of("drishti-console", "other-client"), "sub", "alice",
+                "exp", now + 300));
+        assertEquals(401, post(pub, "/api/v1/tickets", "Bearer " + CONSOLE_KEY, "{\"idToken\":\"" + several + "\"}").statusCode(),
+                "several audiences without azp");
+        String wrongAzp = idp.token("RS256", "rsa1", Map.of("iss", "https://idp.test", "aud", List.of("drishti-console", "other-client"), "azp",
+                "other-client", "sub", "alice", "exp", now + 300));
+        assertEquals(401, post(pub, "/api/v1/tickets", "Bearer " + CONSOLE_KEY, "{\"idToken\":\"" + wrongAzp + "\"}").statusCode());
+        String withAzp = idp.token("RS256", "rsa1", Map.of("iss", "https://idp.test", "aud", List.of("drishti-console", "other-client"), "azp",
+                "drishti-console", "sub", "alice", "exp", now + 300));
+        assertEquals(200, post(pub, "/api/v1/tickets", "Bearer " + CONSOLE_KEY, "{\"idToken\":\"" + withAzp + "\"}").statusCode());
+        String shortLived = idp.token("RS256", "rsa1", Map.of("iss", "https://idp.test", "aud", "drishti-console", "sub", "alice", "exp", now + 60));
+        HttpResponse<String> t = post(pub, "/api/v1/tickets", "Bearer " + CONSOLE_KEY, "{\"idToken\":\"" + shortLived + "\"}");
+        assertEquals(200, t.statusCode(), t.body());
+        assertTrue(JSON.readTree(t.body()).path("expiresAt").asLong() <= (now + 60) * 1000, "the ticket ends no later than the token: " + t.body());
+        assertTrue(payload(JSON.readTree(t.body()).path("token").asText()).path("exp").asLong() <= now + 60);
+        String forEvents = idp.token("RS256", "rsa1", Map.of("iss", "https://idp.test", "aud", "drishti-events", "sub", "alice", "exp", now + 300));
+        assertEquals(400, post(pub, "/api/v1/tickets", "Bearer " + BLOTTER_KEY, "{\"idToken\":\"" + forEvents + "\"}").statusCode(),
+                "an application without id-token-audience takes no identity token (no fallback to the server's audience)");
+    }
 }

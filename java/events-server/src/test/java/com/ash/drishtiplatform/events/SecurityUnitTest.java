@@ -245,4 +245,55 @@ class SecurityUnitTest {
         a.failed("10.0.0.1");
         assertTrue(!a.blocked("10.0.0.1"), "a new window starts with one failure");
     }
+
+    @Test
+    void pastTheTableUntrackedAddressesAreNeverPaused() {
+        long[] now = {1_000};
+        KeyAttempts a = new KeyAttempts(3, 60_000, () -> now[0]);
+        for (int i = 0; i < KeyAttempts.MAX_ADDRESSES; i++) {
+            String addr = "10." + (i >> 16 & 255) + "." + (i >> 8 & 255) + "." + (i & 255);
+            for (int k = 0; k < 3; k++) {
+                a.failed(addr);
+            }
+        }
+        assertTrue(a.blocked("10.0.0.5"), "a tracked address stays paused");
+        for (int k = 0; k < 5; k++) {
+            a.failed("192.0.2.1");
+        }
+        assertTrue(!a.blocked("192.0.2.1"), "an address past the table is not paused (fail open: keys are long)");
+        assertTrue(!a.blocked("192.0.2.2"), "nor any other untracked address");
+        assertTrue(a.size() <= KeyAttempts.MAX_ADDRESSES);
+    }
+
+    @Test
+    void ipv6AddressesAreCountedPerSlash64() {
+        KeyAttempts a = new KeyAttempts(3, 60_000, () -> 1_000);
+        a.failed("2001:db8:1:2::1");
+        a.failed("2001:db8:1:2:aaaa::2");
+        a.failed("2001:db8:1:2:ffff:ffff:ffff:ffff");
+        assertTrue(a.blocked("2001:db8:1:2::99"), "one /64 is one count");
+        assertTrue(a.blocked("[2001:db8:1:2::7]"), "the bracketed form too");
+        assertTrue(!a.blocked("2001:db8:1:3::1"), "the next /64 is another count");
+        assertTrue(!a.blocked("10.0.0.1"));
+    }
+
+    @Test
+    void anApplicationThatRequiresIdTokensMustNameTheirAudience() {
+        Map<String, String> m = new HashMap<>(Map.of("drishti.events.apps[0].id", "console", "drishti.events.apps[0].origins[0]", "https://c.test",
+                "drishti.events.apps[0].require-id-token", "true"));
+        assertThrows(IllegalArgumentException.class, () -> registry(m, Map.of()));
+        m.put("drishti.events.apps[0].id-token-audience", "drishti-console");
+        assertDoesNotThrow(() -> registry(m, Map.of()));
+    }
+
+    @Test
+    void adminSpellingsAreOneSide() {
+        for (String p : List.of("/Admin", "/ADMIN/", "/aDmIn/api/v1/overview", "/Actuator/prometheus")) {
+            assertTrue(PortGuard.isAdminPath(p), p);
+        }
+        for (String bad : List.of("/admin.", "/admin./x", "/actuator.", "/a/b.", "/admin/index.html.")) {
+            assertTrue(!PortGuard.plain(bad), bad);
+        }
+        assertTrue(PortGuard.plain("/admin/vendor/drishti-elements/4.2.1/x.js"), "dots inside a segment are fine");
+    }
 }
