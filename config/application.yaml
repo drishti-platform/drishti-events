@@ -30,7 +30,7 @@ drishti:
       default-share: true
       default-receive: true
       locks: []                      # - {role: sales-desk, share-off: true, reason: "Sales desks do not broadcast context"}
-    apps: []                         # - {id: blotter, origins: ["https://blotter.example.org"], key-env: BLOTTER_EVENTS_KEY, realm: default}
+    apps: []                         # - {id: blotter, origins: ["https://blotter.example.org"], key-env: BLOTTER_EVENTS_KEY, realm: default, groups: [fx-desk]}
     services: []                     # - {name: run-notifier, key-env: RUN_NOTIFIER_EVENTS_KEY}
 # the log file and the PID file live in the data folder too (python tools/drishti_events.py stop reads the PID file)
 logging:

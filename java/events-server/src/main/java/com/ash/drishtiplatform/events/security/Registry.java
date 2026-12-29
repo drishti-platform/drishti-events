@@ -23,15 +23,24 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.protocol.Topics;
 
 /**
  * The registered applications (their exact origins and keys) and the service publishers (their keys). Keys are read once at start from
  * the environment variables the settings name; a key is never a setting, never logged and compared in constant time.
  */
 public final class Registry {
+
+    /** The shortest application, service or admin key accepted. */
+    public static final int MIN_KEY_LENGTH = 32;
+    /** The realms the server uses itself: a ticket realm may not take them (a ticket would then name an OIDC person or a service). */
+    public static final Set<String> RESERVED_REALMS = Set.of("oidc", "service");
+    private static final Pattern REALM = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
 
     private final Map<String, EventsProperties.App> byOrigin = new HashMap<>();
     private final List<Keyed<EventsProperties.App>> appKeys = new ArrayList<>();
@@ -62,7 +71,18 @@ public final class Registry {
                     throw new IllegalArgumentException("drishti.events.apps: origin " + o + " belongs to two applications");
                 }
             }
+            if (a.realm() == null || !REALM.matcher(a.realm()).matches() || RESERVED_REALMS.contains(a.realm())) {
+                throw new IllegalArgumentException("drishti.events.apps[" + a.id() + "].realm: '" + a.realm() + "' is not a realm name (1 to 64 of a-z, 0-9, "
+                        + "dot, dash, underscore, starting with a letter or digit; " + String.join(" and ", RESERVED_REALMS.stream().sorted().toList())
+                        + " are the server's own)");
+            }
+            for (String g : a.groups()) {
+                if (!Topics.isSegment(g)) {
+                    throw new IllegalArgumentException("drishti.events.apps[" + a.id() + "].groups: '" + g + "' is not a group name (one topic segment)");
+                }
+            }
             String k = read(env, a.keyEnv());
+            checkLength(k, a.keyEnv());
             if (k != null) {
                 appKeys.add(new Keyed<>(a, k.getBytes(StandardCharsets.UTF_8)));
             } else if (a.keyEnv() != null && !a.keyEnv().isBlank()) {
@@ -71,11 +91,24 @@ public final class Registry {
         }
         for (EventsProperties.Service s : services) {
             String k = read(env, s.keyEnv());
+            checkLength(k, s.keyEnv());
             if (k != null) {
                 serviceKeys.add(new Keyed<>(s, k.getBytes(StandardCharsets.UTF_8)));
             } else {
                 notes.add("service " + s.name() + ": the variable " + s.keyEnv() + " is not set, so it cannot connect");
             }
+        }
+    }
+
+    /**
+     * @param key a key read from the environment, or null
+     * @param variable the variable's name (named in the message; the key never is)
+     * @throws IllegalArgumentException when the key is shorter than {@link #MIN_KEY_LENGTH}
+     */
+    public static void checkLength(String key, String variable) {
+        if (key != null && key.length() < MIN_KEY_LENGTH) {
+            throw new IllegalArgumentException("the key in the variable " + variable + " is shorter than " + MIN_KEY_LENGTH
+                    + " characters; use a long random key (for example: openssl rand -hex 24)");
         }
     }
 

@@ -15,7 +15,10 @@
  */
 package com.ash.drishtiplatform.events.transport;
 
-/** A token bucket: {@code rate} a second, up to {@code burst} at once. Used by one connection's reading thread only. */
+/**
+ * A token bucket: {@code rate} a second, up to {@code burst} at once. Safe for several threads (the Server-Sent Events transport may
+ * deliver one connection's frames on several request threads); it holds no thread of its own.
+ */
 public final class RateLimiter {
 
     private final double rate;
@@ -39,9 +42,11 @@ public final class RateLimiter {
      * @param now ms
      * @return whether one more is allowed now
      */
-    public boolean take(long now) {
-        tokens = Math.min(burst, tokens + (now - last) * rate / 1000.0);
-        last = now;
+    public synchronized boolean take(long now) {
+        if (now > last) {
+            tokens = Math.min(burst, tokens + (now - last) * rate / 1000.0);
+            last = now;
+        }
         if (tokens >= 1) {
             tokens -= 1;
             return true;

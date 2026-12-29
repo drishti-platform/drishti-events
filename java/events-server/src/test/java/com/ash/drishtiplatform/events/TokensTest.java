@@ -33,6 +33,8 @@ import com.ash.drishtiplatform.events.security.TokenVerifier;
 class TokensTest {
 
     private static final long NOW = 1_800_000_000_000L;
+    private static final String APP_KEY = "app-key-0123456789-0123456789abcdef";
+    private static final String SVC_KEY = "svc-key-0123456789-0123456789abcdef";
 
     @Test
     void tickets() throws Exception {
@@ -54,16 +56,16 @@ class TokensTest {
 
     @Test
     void registryOrigins() {
-        var app = new EventsProperties.App("blotter", List.of("https://Blotter.example.org:443", "http://127.0.0.1:18511"), "K", "default");
-        Registry r = new Registry(List.of(app), List.of(new EventsProperties.Service("runner", "S")), n -> Map.of("K", "app-key", "S", "svc-key").get(n));
+        var app = new EventsProperties.App("blotter", List.of("https://Blotter.example.org:443", "http://127.0.0.1:18511"), "K", "default", List.of(), false, "");
+        Registry r = new Registry(List.of(app), List.of(new EventsProperties.Service("runner", "S")), n -> Map.of("K", APP_KEY, "S", SVC_KEY).get(n));
         assertEquals("blotter", r.appForOrigin("https://blotter.example.org").id());
         assertEquals("blotter", r.appForOrigin("http://127.0.0.1:18511").id());
         assertEquals(null, r.appForOrigin("http://127.0.0.1:18512"));
         assertEquals(null, r.appForOrigin("null"));
-        assertEquals("blotter", r.appByKey("app-key").id());
-        assertEquals(null, r.appByKey("app-key "));
-        assertEquals("runner", r.serviceByKey("svc-key").name());
-        assertThrows(IllegalArgumentException.class, () -> new Registry(List.of(new EventsProperties.App("x", List.of("https://*.example.org"), "", "d")),
+        assertEquals("blotter", r.appByKey(APP_KEY).id());
+        assertEquals(null, r.appByKey(APP_KEY + " "));
+        assertEquals("runner", r.serviceByKey(SVC_KEY).name());
+        assertThrows(IllegalArgumentException.class, () -> new Registry(List.of(new EventsProperties.App("x", List.of("https://*.example.org"), "", "d", List.of(), false, "")),
                 List.of(), n -> null));
     }
 }

@@ -45,6 +45,14 @@ public final class Ports implements ApplicationListener<ServletWebServerInitiali
         this.adminConnector = c;
     }
 
+    /**
+     * @param c a connector
+     * @return whether it is the admin connector
+     */
+    public boolean isAdmin(Connector c) {
+        return c != null && c == adminConnector;
+    }
+
     /** @return the public port */
     public int publicPort() {
         return publicPort;

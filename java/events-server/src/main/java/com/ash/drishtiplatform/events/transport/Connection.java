@@ -79,13 +79,18 @@ public final class Connection implements Subscriber {
     private int closeCode;
     private String closeWords;
     private volatile boolean closed;
+    private volatile boolean closing;
     private volatile String app;
     private volatile Principal principal;
     private volatile Switches.State switches;
     private volatile String sessionId;
     private volatile boolean authNeedSent;
-    private RateLimiter rate;
-    private int refusedInRow;
+    private volatile RateLimiter rate;
+    private volatile RateLimiter frames;
+    private final java.util.concurrent.atomic.AtomicInteger refusedInRow = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicBoolean pendingHeld = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean signedHeld = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile String signedPerson;
 
     /**
      * @param id the connection id
@@ -273,6 +278,10 @@ public final class Connection implements Subscriber {
      * @param bye the bye frame, or null
      */
     public void closeAfter(int code, ObjectNode bye) {
+        if (closing) {
+            return;
+        }
+        closing = true;
         if (bye != null) {
             send(bye);
         }
@@ -348,13 +357,58 @@ public final class Connection implements Subscriber {
      */
     boolean takeRate(long now) {
         boolean ok = rate.take(now);
-        refusedInRow = ok ? 0 : refusedInRow + 1;
+        if (ok) {
+            refusedInRow.set(0);
+        } else {
+            refusedInRow.incrementAndGet();
+        }
         return ok;
     }
 
     /** @return refused publishes in a row */
     int refusedInRow() {
-        return refusedInRow;
+        return refusedInRow.get();
+    }
+
+    /** @param r the rate of frames of every kind, set once when the connection opens */
+    void frameRate(RateLimiter r) {
+        this.frames = r;
+    }
+
+    /**
+     * Counts one frame of any kind against the frame rate.
+     * @param now ms
+     * @return whether allowed
+     */
+    boolean takeFrame(long now) {
+        RateLimiter f = frames;
+        return f == null || f.take(now);
+    }
+
+    /** Marks that this connection holds a place among the connections not signed in yet. */
+    void holdPending() {
+        pendingHeld.set(true);
+    }
+
+    /** @return whether it held a pending place, which is given back by this call (once) */
+    boolean dropPending() {
+        return pendingHeld.getAndSet(false);
+    }
+
+    /** @param personKey the person, or null for a service: marks that this connection holds a signed-in place */
+    void holdSigned(String personKey) {
+        signedPerson = personKey;
+        signedHeld.set(true);
+    }
+
+    /** @return whether it held a signed-in place, which is given back by this call (once) */
+    boolean dropSigned() {
+        return signedHeld.getAndSet(false);
+    }
+
+    /** @return the person of the signed-in place, or null for a service */
+    String signedPerson() {
+        return signedPerson;
     }
 
     /**
@@ -427,7 +481,12 @@ public final class Connection implements Subscriber {
         return sessionId;
     }
 
-    /** @return whether closed */
+    /** @return whether a close has been asked (frames that still arrive are not handled) */
+    public boolean closing() {
+        return closing || closed;
+    }
+
+    /** @return whether it is closed */
     public boolean closed() {
         return closed;
     }

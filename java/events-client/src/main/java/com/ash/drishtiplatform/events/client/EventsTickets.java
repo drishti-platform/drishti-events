@@ -64,6 +64,21 @@ public final class EventsTickets {
         ObjectNode body = JSON.createObjectNode().put("user", user);
         roles.forEach(body.putArray("roles")::add);
         groups.forEach(body.putArray("groups")::add);
+        return post(body);
+    }
+
+    /**
+     * A ticket for the person of an identity token (the server takes the person, roles and groups from the token; groups not on the
+     * application's list are dropped). The only way for an application configured with {@code require-id-token}.
+     * @param idToken the person's ID token from the identity provider
+     * @return the ticket
+     * @throws EventsException when refused or unreachable (within 2 s)
+     */
+    public Ticket mintForIdToken(String idToken) {
+        return post(JSON.createObjectNode().put("idToken", idToken));
+    }
+
+    private Ticket post(ObjectNode body) {
         String path = base.getPath() == null || base.getPath().isEmpty() ? "" : base.getPath().replaceAll("/$", "");
         HttpRequest r = HttpRequest.newBuilder(base.resolve(path + "/api/v1/tickets")).timeout(Duration.ofSeconds(2))
                 .header("Authorization", "Bearer " + appKey).header("Content-Type", "application/json")

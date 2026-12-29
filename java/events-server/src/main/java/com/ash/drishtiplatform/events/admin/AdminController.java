@@ -47,6 +47,7 @@ import com.ash.drishtiplatform.events.health.HealthService;
 import com.ash.drishtiplatform.events.protocol.Topics;
 import com.ash.drishtiplatform.events.rules.Rule;
 import com.ash.drishtiplatform.events.rules.Rules;
+import com.ash.drishtiplatform.events.security.KeyAttempts;
 import com.ash.drishtiplatform.events.security.Principal;
 import com.ash.drishtiplatform.events.transport.Broker;
 import com.ash.drishtiplatform.events.transport.Connection;
@@ -68,6 +69,7 @@ public class AdminController {
     private final Audit audit;
     private final EventsProperties props;
     private final LongSupplier clock;
+    private final KeyAttempts attempts;
     private final long startedAt;
     private final Set<String> tailOpenedBy = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -80,9 +82,10 @@ public class AdminController {
      * @param audit audit trail
      * @param props settings
      * @param clock ms
+     * @param attempts wrong keys per address
      */
     public AdminController(AdminAuth auth, Broker broker, Rules rules, Tail tail, HealthService health, Audit audit, EventsProperties props,
-            LongSupplier clock) {
+            LongSupplier clock, KeyAttempts attempts) {
         this.auth = auth;
         this.broker = broker;
         this.rules = rules;
@@ -91,6 +94,7 @@ public class AdminController {
         this.audit = audit;
         this.props = props;
         this.clock = clock;
+        this.attempts = attempts;
         this.startedAt = clock.getAsLong();
     }
 
@@ -117,9 +121,14 @@ public class AdminController {
         if (!auth.configured()) {
             return ResponseEntity.status(403).body(Map.of("error", "admin sign-in is not configured (set the admin key variable or OIDC)"));
         }
+        if (attempts.blocked(req.getRemoteAddr())) {
+            audit.write("admin.signin", Map.of("ok", false, "reason", "paused"));
+            return ResponseEntity.status(429).body(Map.of("error", "too many wrong keys from this address; try again later"));
+        }
         String s = auth.signIn(body.get("key") instanceof String k ? k : null);
         audit.write("admin.signin", Map.of("ok", s != null));
         if (s == null) {
+            attempts.failed(req.getRemoteAddr());
             return ResponseEntity.status(401).body(Map.of("error", "the key is not right"));
         }
         ResponseCookie c = ResponseCookie.from(AdminAuth.COOKIE, s).httpOnly(true).sameSite("Strict").secure(req.isSecure())

@@ -29,6 +29,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import com.ash.drishtiplatform.events.config.EventsProperties;
 import com.ash.drishtiplatform.events.security.AuthException;
 import com.ash.drishtiplatform.events.security.Principal;
+import com.ash.drishtiplatform.events.security.Registry;
 import com.ash.drishtiplatform.events.security.TokenVerifier;
 
 /**
@@ -57,7 +58,9 @@ public final class AdminAuth {
      */
     public AdminAuth(EventsProperties.Admin settings, String keyValue, TokenVerifier tokens, boolean oidc, LongSupplier clock) {
         this.settings = settings;
-        this.key = keyValue == null || keyValue.isBlank() ? null : keyValue.getBytes(StandardCharsets.UTF_8);
+        String k = keyValue == null || keyValue.isBlank() ? null : keyValue;
+        Registry.checkLength(k, settings.keyEnv());
+        this.key = k == null ? null : k.getBytes(StandardCharsets.UTF_8);
         this.tokens = tokens;
         this.oidc = oidc;
         this.clock = clock;

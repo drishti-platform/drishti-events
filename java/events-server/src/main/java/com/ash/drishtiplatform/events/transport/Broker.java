@@ -79,6 +79,7 @@ public final class Broker implements HealthCheck {
     private final Hlc hlc;
     private final Map<String, Connection> connections = new ConcurrentHashMap<>();
     private final Map<String, Resume> sessions = new ConcurrentHashMap<>();
+    private final ConnectionCounts counts;
     private final AtomicLong ids = new AtomicLong();
     private final String run = Long.toString(System.currentTimeMillis(), 36);
     private volatile boolean stopping;
@@ -116,6 +117,8 @@ public final class Broker implements HealthCheck {
         this.tail = tail;
         this.clock = clock;
         this.hlc = new Hlc(clock);
+        EventsProperties.Limits l = props.limits();
+        this.counts = new ConnectionCounts(l.unauthenticatedConnections(), l.connections(), l.connectionsPerPerson());
     }
 
     // ---------------------------------------------------------------- connections
@@ -142,8 +145,13 @@ public final class Broker implements HealthCheck {
         EventsProperties.Limits l = props.limits();
         Connection c = new Connection("c-" + run + "-" + Long.toString(ids.incrementAndGet(), 36), sink, hs.origin(),
                 hs.app() == null ? null : hs.app().id(), clock, metrics, l.queueFrames(), l.queueBytes());
+        c.frameRate(new RateLimiter(l.framesPerSecond(), l.framesBurst(), clock.getAsLong()));
         c.start();
         connections.put(c.id(), c);
+        boolean placed = counts.tryPending();
+        if (placed) {
+            c.holdPending();
+        }
         if (stopping) {
             c.closeAfter(1001, Frames.bye(Frames.RESTART, "the server is stopping", restartPause()));
         } else if (hs.insecure()) {
@@ -152,6 +160,9 @@ public final class Broker implements HealthCheck {
             refuse(c, "service-key", Frames.AUTH_REQUIRED, "the service key is not known", Frames.CLOSE_AUTH);
         } else if (hs.origin() == null && hs.service() == null && !props.allowMissingOrigin()) {
             refuse(c, "origin", Frames.FORBIDDEN, "no Origin header: only a service key may connect without one", Frames.CLOSE_FORBIDDEN);
+        } else if (!placed) {
+            refuse(c, "limit-unauthenticated", Frames.LIMIT_CONNECTIONS, "the server has " + l.unauthenticatedConnections()
+                    + " connections that have not signed in", Frames.CLOSE_TOO_FAST);
         }
         return c;
     }
@@ -161,6 +172,7 @@ public final class Broker implements HealthCheck {
         if (connections.remove(c.id()) == null) {
             return;
         }
+        release(c);
         c.closeNow(1000, "");
         for (Connection.Sub s : c.subs().values()) {
             leave(c, s.channel());
@@ -168,6 +180,16 @@ public final class Broker implements HealthCheck {
         Principal p = c.principal();
         if (p != null) {
             audit.write("close", fields("connection", c.id(), "person", p.shortHash(), "app", c.app(), "sent", c.sent(), "dropped", c.dropped()));
+        }
+    }
+
+    /** Gives back the places a connection holds in the counts (each once). */
+    private void release(Connection c) {
+        if (c.dropPending()) {
+            counts.releasePending();
+        }
+        if (c.dropSigned()) {
+            counts.releaseSigned(c.signedPerson());
         }
     }
 
@@ -184,7 +206,7 @@ public final class Broker implements HealthCheck {
      * @param hs the handshake
      */
     public void onText(Connection c, String text, Handshake hs) {
-        if (c.closed()) {
+        if (c.closing()) {
             return;
         }
         if (text.length() > props.limits().frameBytes()) {
@@ -208,11 +230,17 @@ public final class Broker implements HealthCheck {
     }
 
     private void frame(Connection c, JsonNode f, Handshake hs) {
-        if (c.closed()) {
+        if (c.closing()) {
             return;
         }
         c.countReceived();
         metrics.framesIn(1);
+        if (!c.takeFrame(clock.getAsLong())) {
+            metrics.refused(Frames.LIMIT_RATE);
+            audit.write("refused", fields("connection", c.id(), "reason", "frame-rate", "origin", c.origin()));
+            c.closeAfter(Frames.CLOSE_TOO_FAST, Frames.bye(Frames.LIMIT_RATE, "more than " + props.limits().framesPerSecond() + " frames a second", 5000));
+            return;
+        }
         if (f == null || !f.isObject() || !f.path("t").isTextual()) {
             c.closeAfter(Frames.CLOSE_BAD_FRAME, Frames.bye(Frames.BAD_FRAME, "not a frame", -1));
             return;
@@ -283,18 +311,25 @@ public final class Broker implements HealthCheck {
             }
         }
         EventsProperties.Limits l = props.limits();
-        long open = connections.values().stream().filter(x -> x.principal() != null).count();
-        if (open >= l.connections()) {
+        // the caps are checked and taken in one step (no count of the open connections that two hellos could both pass)
+        String pk = p.isPerson() ? p.personKey() : null;
+        String full = counts.trySigned(pk);
+        if ("server".equals(full)) {
             refuse(c, "limit-server", Frames.LIMIT_CONNECTIONS, "the server has " + l.connections() + " connections", Frames.CLOSE_TOO_FAST);
             return;
         }
-        if (p.isPerson()) {
-            String pk = p.personKey();
-            long mine = connections.values().stream().filter(x -> x.principal() != null && pk.equals(x.principal().personKey())).count();
-            if (mine >= l.connectionsPerPerson()) {
-                refuse(c, "limit-person", Frames.LIMIT_CONNECTIONS, "this person has " + l.connectionsPerPerson() + " connections", Frames.CLOSE_TOO_FAST);
-                return;
-            }
+        if ("person".equals(full)) {
+            refuse(c, "limit-person", Frames.LIMIT_CONNECTIONS, "this person has " + l.connectionsPerPerson() + " connections", Frames.CLOSE_TOO_FAST);
+            return;
+        }
+        c.holdSigned(pk);
+        if (c.dropPending()) {
+            counts.releasePending();
+        }
+        if (connections.get(c.id()) != c) {
+            // closed while signing in: give the place back
+            release(c);
+            return;
         }
         long now = clock.getAsLong();
         String asked = f.path("session").asText(null);

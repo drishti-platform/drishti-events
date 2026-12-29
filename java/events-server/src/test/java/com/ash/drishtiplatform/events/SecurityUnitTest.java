@@ -39,9 +39,12 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 
 import com.ash.drishtiplatform.events.admin.AdminAuth;
 import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.config.PortGuard;
 import com.ash.drishtiplatform.events.security.AuthException;
+import com.ash.drishtiplatform.events.security.KeyAttempts;
 import com.ash.drishtiplatform.events.security.OidcTokens;
 import com.ash.drishtiplatform.events.security.Registry;
+import com.ash.drishtiplatform.events.transport.ConnectionCounts;
 import com.ash.drishtiplatform.events.transport.RateLimiter;
 
 /** The security checks of docs/SECURITY_CHECKS.md that need no server: key lengths, realm names, the rate limiter, the JWKS read. */
@@ -172,5 +175,74 @@ class SecurityUnitTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void onlyPlainPathsAreInterpreted() {
+        for (String ok : List.of("/", "/events", "/admin/", "/admin/api/v1/overview", "/admin/vendor/drishti-elements/4.2.1/drishti-elements.js",
+                "/api/v1/me/switches")) {
+            assertTrue(PortGuard.plain(ok), ok);
+        }
+        for (String bad : List.of("", "admin", "/%61dmin/", "/admin;x/", "/a/../admin", "/./admin", "/admin/.", "//admin", "/admin//x", "/admin\\x",
+                "/a b", "/\u00e9")) {
+            assertTrue(!PortGuard.plain(bad), bad);
+        }
+        assertTrue(PortGuard.isAdminPath("/admin") && PortGuard.isAdminPath("/admin/x") && PortGuard.isAdminPath("/actuator/prometheus"));
+        assertTrue(!PortGuard.isAdminPath("/administrator") && !PortGuard.isAdminPath("/actuators") && !PortGuard.isAdminPath("/events"));
+    }
+
+    @Test
+    void connectionCapsAreTakenAtomically() throws Exception {
+        ConnectionCounts counts = new ConnectionCounts(50, 1000, 3);
+        AtomicInteger pending = new AtomicInteger();
+        AtomicInteger signed = new AtomicInteger();
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(16);
+        for (int t = 0; t < 16; t++) {
+            pool.submit(() -> {
+                go.await();
+                for (int i = 0; i < 100; i++) {
+                    if (counts.tryPending()) {
+                        pending.incrementAndGet();
+                    }
+                    if (counts.trySigned("realm:alice") == null) {
+                        signed.incrementAndGet();
+                    }
+                }
+                return null;
+            });
+        }
+        go.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+        assertEquals(50, pending.get());
+        assertEquals(3, signed.get(), "one person never passes the cap, however many hellos race");
+        assertEquals("person", counts.trySigned("realm:alice"));
+        assertEquals(null, counts.trySigned("realm:bob"));
+        counts.releaseSigned("realm:alice");
+        assertEquals(null, counts.trySigned("realm:alice"), "a released place can be taken again");
+        assertEquals(4, counts.signed(), "alice 3 and bob 1");
+        ConnectionCounts server = new ConnectionCounts(1, 2, 10);
+        assertEquals(null, server.trySigned(null));
+        assertEquals(null, server.trySigned("r:a"));
+        assertEquals("server", server.trySigned("r:b"));
+    }
+
+    @Test
+    void keyAttemptsPauseAnAddressForTheRestOfTheWindow() {
+        long[] now = {1_000};
+        KeyAttempts a = new KeyAttempts(3, 10_000, () -> now[0]);
+        for (int i = 0; i < 3; i++) {
+            assertTrue(!a.blocked("10.0.0.1"));
+            a.failed("10.0.0.1");
+        }
+        assertTrue(a.blocked("10.0.0.1"));
+        assertTrue(!a.blocked("10.0.0.2"), "another address is not paused");
+        now[0] += 9_999;
+        assertTrue(a.blocked("10.0.0.1"));
+        now[0] += 1;
+        assertTrue(!a.blocked("10.0.0.1"), "the window has ended");
+        a.failed("10.0.0.1");
+        assertTrue(!a.blocked("10.0.0.1"), "a new window starts with one failure");
     }
 }

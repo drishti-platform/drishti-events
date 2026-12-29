@@ -15,34 +15,47 @@
  */
 package com.ash.drishtiplatform.events.config;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Keeps the two ports apart: the admin port serves only {@code /admin} and {@code /actuator}; the public port serves everything else and
- * never those. Runs before the WebSocket upgrade. Admin pages get a strict Content-Security-Policy (no inline script).
+ * After {@link PortGuard} has chosen the side: security headers (admin pages get a strict Content-Security-Policy, no inline script), a
+ * body without a declared length cut off at {@code limits.body-bytes}, and the caller's address made known to the WebSocket handshake
+ * (which runs inside this filter's call) for key throttling. A request the guard did not see is refused (404).
  */
 public final class PortFilter extends OncePerRequestFilter {
 
-    private final Ports ports;
+    private static final ThreadLocal<String> ADDRESS = new ThreadLocal<>();
 
-    /** @param ports the listening ports */
-    public PortFilter(Ports ports) {
-        this.ports = ports;
+    private final long bodyBytes;
+
+    /** @param bodyBytes the largest body */
+    public PortFilter(long bodyBytes) {
+        this.bodyBytes = bodyBytes;
+    }
+
+    /** @return the address of the request this thread is handling inside the filter, or null */
+    public static String currentAddress() {
+        return ADDRESS.get();
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
-        String path = req.getRequestURI().substring(req.getContextPath().length());
-        boolean adminPath = path.equals("/admin") || path.startsWith("/admin/") || path.startsWith("/actuator");
-        boolean onAdmin = req.getLocalPort() == ports.adminPort();
-        if (adminPath != onAdmin) {
+        Object side = req.getAttribute(PortGuard.ADMIN_SIDE);
+        if (!(side instanceof Boolean onAdmin)) {
             res.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
@@ -53,6 +66,101 @@ public final class PortFilter extends OncePerRequestFilter {
             res.setHeader("Referrer-Policy", "no-referrer");
             res.setHeader("Cache-Control", "no-store");
         }
-        chain.doFilter(req, res);
+        HttpServletRequest r = req.getContentLengthLong() < 0 ? new Limited(req, bodyBytes) : req;
+        ADDRESS.set(req.getRemoteAddr());
+        try {
+            chain.doFilter(r, res);
+        } finally {
+            ADDRESS.remove();
+        }
+    }
+
+    /** Thrown when a body without a declared length passes the limit. */
+    public static final class BodyTooLarge extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        BodyTooLarge(long limit) {
+            super("the request body is larger than " + limit + " bytes");
+        }
+    }
+
+    /** A request whose body stream stops with {@link BodyTooLarge} past the limit. */
+    private static final class Limited extends HttpServletRequestWrapper {
+        private final long limit;
+        private ServletInputStream in;
+        private BufferedReader reader;
+
+        Limited(HttpServletRequest req, long limit) {
+            super(req);
+            this.limit = limit;
+        }
+
+        @Override
+        public ServletInputStream getInputStream() throws IOException {
+            if (in == null) {
+                in = new Counting(super.getInputStream(), limit);
+            }
+            return in;
+        }
+
+        @Override
+        public BufferedReader getReader() throws IOException {
+            if (reader == null) {
+                String enc = getCharacterEncoding();
+                Charset cs = enc == null ? StandardCharsets.UTF_8 : Charset.forName(enc);
+                reader = new BufferedReader(new InputStreamReader(getInputStream(), cs));
+            }
+            return reader;
+        }
+    }
+
+    private static final class Counting extends ServletInputStream {
+        private final ServletInputStream in;
+        private final long limit;
+        private long count;
+
+        Counting(ServletInputStream in, long limit) {
+            this.in = in;
+            this.limit = limit;
+        }
+
+        private int counted(int n) throws BodyTooLarge {
+            if (n > 0) {
+                count += n;
+                if (count > limit) {
+                    throw new BodyTooLarge(limit);
+                }
+            }
+            return n;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = in.read();
+            if (b >= 0) {
+                counted(1);
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            return counted(in.read(b, off, len));
+        }
+
+        @Override
+        public boolean isFinished() {
+            return in.isFinished();
+        }
+
+        @Override
+        public boolean isReady() {
+            return in.isReady();
+        }
+
+        @Override
+        public void setReadListener(ReadListener listener) {
+            in.setReadListener(listener);
+        }
     }
 }

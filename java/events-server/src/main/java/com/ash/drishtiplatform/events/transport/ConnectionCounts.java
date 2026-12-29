@@ -1,0 +1,95 @@
+/*
+ * Drishti Events · signals between the applications of one person or one group.
+ *
+ * Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>.
+ * All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL.
+ *
+ * This file is the confidential and proprietary property of Ashutosh Sinha.
+ * Unauthorised copying, use, modification, distribution or disclosure of this
+ * file, via any medium, is strictly prohibited except with the express prior
+ * written permission of the copyright holder.
+ *
+ * See the LICENSE file in the root of this repository for the full terms.
+ */
+package com.ash.drishtiplatform.events.transport;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * The connection counts behind the caps, each changed atomically with its check: connections not signed in yet (server-wide), signed-in
+ * connections (server-wide) and signed-in connections per person. A connection holds at most one pending and one signed-in place and
+ * gives each back once.
+ */
+public final class ConnectionCounts {
+
+    private final int maxPending;
+    private final int maxSigned;
+    private final int maxPerPerson;
+    private int pending;
+    private int signed;
+    private final Map<String, Integer> perPerson = new HashMap<>();
+
+    /**
+     * @param maxPending connections not signed in yet
+     * @param maxSigned signed-in connections
+     * @param maxPerPerson signed-in connections of one person
+     */
+    public ConnectionCounts(int maxPending, int maxSigned, int maxPerPerson) {
+        this.maxPending = maxPending;
+        this.maxSigned = maxSigned;
+        this.maxPerPerson = maxPerPerson;
+    }
+
+    /** @return whether a place for a connection not signed in yet was taken */
+    public synchronized boolean tryPending() {
+        if (pending >= maxPending) {
+            return false;
+        }
+        pending++;
+        return true;
+    }
+
+    /** Gives a pending place back. */
+    public synchronized void releasePending() {
+        pending = Math.max(0, pending - 1);
+    }
+
+    /**
+     * @param personKey the person, or null for a service
+     * @return null when a signed-in place was taken, else "server" or "person" (which cap is full)
+     */
+    public synchronized String trySigned(String personKey) {
+        if (signed >= maxSigned) {
+            return "server";
+        }
+        if (personKey != null && perPerson.getOrDefault(personKey, 0) >= maxPerPerson) {
+            return "person";
+        }
+        signed++;
+        if (personKey != null) {
+            perPerson.merge(personKey, 1, Integer::sum);
+        }
+        return null;
+    }
+
+    /** @param personKey the person, or null for a service: gives a signed-in place back */
+    public synchronized void releaseSigned(String personKey) {
+        signed = Math.max(0, signed - 1);
+        if (personKey != null) {
+            perPerson.computeIfPresent(personKey, (k, n) -> n <= 1 ? null : n - 1);
+        }
+    }
+
+    /** @return connections not signed in yet */
+    public synchronized int pending() {
+        return pending;
+    }
+
+    /** @return signed-in connections */
+    public synchronized int signed() {
+        return signed;
+    }
+}

@@ -62,7 +62,7 @@ public record EventsProperties(
     public record Admin(
             @Doc("The admin port: /admin, /admin/api/v1/*, /actuator/prometheus.") @DefaultValue("18501") int port,
             @Doc("The address the admin port binds to; loopback unless an operator opens it on purpose.") @DefaultValue("127.0.0.1") String address,
-            @Doc("The NAME of the environment variable holding the admin key (never the key itself). Unset variable: key sign-in is off.")
+            @Doc("The NAME of the environment variable holding the admin key (never the key itself; at least 32 characters). Unset variable: key sign-in is off.")
             @DefaultValue("DRISHTI_EVENTS_ADMIN_KEY") String keyEnv,
             @Doc("The role an OIDC token needs to use the admin screen.") @DefaultValue("events.admin") String role,
             @Doc("Minutes an admin session cookie lives.") @DefaultValue("480") int sessionMinutes,
@@ -95,7 +95,17 @@ public record EventsProperties(
             @Doc("The most segments in a topic.") @DefaultValue("8") int topicSegments,
             @Doc("Frames waiting for one connection before the newest value per (topic, key) replaces the older and then the oldest leave (a gap).") @DefaultValue("500") int queueFrames,
             @Doc("Bytes waiting for one connection (same rule as queue-frames).") @DefaultValue("1048576") int queueBytes,
-            @Doc("A connection that takes nothing for this many milliseconds while frames wait is closed (bye slow).") @DefaultValue("30000") int slowCloseMs) {
+            @Doc("A connection that takes nothing for this many milliseconds while frames wait is closed (bye slow).") @DefaultValue("30000") int slowCloseMs,
+            @Doc("The largest HTTP request body, in bytes, on either port; a larger declared length is refused (413) before any of it is read, and a body without a declared length is cut off at the limit.")
+            @DefaultValue("65536") int bodyBytes,
+            @Doc("Open connections per server that have not signed in yet (before welcome); one more is closed at once (limit.connections).")
+            @DefaultValue("200") int unauthenticatedConnections,
+            @Doc("Frames a second per connection, of every kind (hello, sub, unsub, pub, replay, auth, ping, ...); above the rate and its burst the connection is closed (limit.rate). Publishes also keep their own lower rate.")
+            @DefaultValue("100") int framesPerSecond,
+            @Doc("Frames allowed at once above frames-per-second.") @DefaultValue("200") int framesBurst,
+            @Doc("Wrong keys (application, service or admin) from one address within the window after which that address is refused (429) until the window ends, even with a right key.")
+            @DefaultValue("10") int keyFailures,
+            @Doc("The window, in seconds, of key-failures; it starts at the first wrong key from the address.") @DefaultValue("60") int keyFailureWindowSeconds) {
     }
 
     /** Delivery. */
@@ -147,15 +157,21 @@ public record EventsProperties(
     public record App(
             @Doc("The application id: stamped as source on its messages.") @DefaultValue("") String id,
             @Doc("The exact origins of the application's pages (scheme://host[:port]); no wildcards.") @DefaultValue List<String> origins,
-            @Doc("The NAME of the environment variable holding the application key (mints tickets). Empty: the application cannot mint tickets.")
+            @Doc("The NAME of the environment variable holding the application key (at least 32 characters; mints tickets). Empty: the application cannot mint tickets.")
             @DefaultValue("") String keyEnv,
-            @Doc("The ticket realm: applications sharing a realm agree on their user ids (the operator's statement). Tickets are accepted only from an application of the same realm.")
-            @DefaultValue("default") String realm) {
+            @Doc("The ticket realm: applications sharing a realm agree on their user ids (the operator's statement). Tickets are accepted only from an application of the same realm. 1 to 64 of a-z, 0-9, dot, dash, underscore, starting with a letter or digit; oidc and service are the server's own.")
+            @DefaultValue("default") String realm,
+            @Doc("The groups the application may name in a ticket (exact names, one topic segment each). A ticket request naming any other group is refused (400); groups from an identity token outside the list are dropped. Empty: the application names no groups.")
+            @DefaultValue List<String> groups,
+            @Doc("Tickets of this application only for the person of an identity token: POST /api/v1/tickets must carry idToken (an OIDC token of the configured issuer), and the person, roles and groups come from it, never from the request. Needs OIDC on.")
+            @DefaultValue("false") boolean requireIdToken,
+            @Doc("The audience (aud) the application's identity tokens carry, usually its OIDC client id. Empty: the OIDC audience setting.")
+            @DefaultValue("") String idTokenAudience) {
     }
 
     /** A service publisher. */
     public record Service(
             @Doc("The service name: stamped as source; rules name it service:<name>.") @DefaultValue("") String name,
-            @Doc("The NAME of the environment variable holding the service key.") @DefaultValue("") String keyEnv) {
+            @Doc("The NAME of the environment variable holding the service key (at least 32 characters).") @DefaultValue("") String keyEnv) {
     }
 }

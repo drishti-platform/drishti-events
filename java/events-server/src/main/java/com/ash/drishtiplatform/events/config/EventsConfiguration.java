@@ -61,6 +61,7 @@ import com.ash.drishtiplatform.events.health.HealthService;
 import com.ash.drishtiplatform.events.person.Switches;
 import com.ash.drishtiplatform.events.protocol.Frames;
 import com.ash.drishtiplatform.events.rules.Rules;
+import com.ash.drishtiplatform.events.security.KeyAttempts;
 import com.ash.drishtiplatform.events.security.OidcTokens;
 import com.ash.drishtiplatform.events.security.Registry;
 import com.ash.drishtiplatform.events.security.TicketService;
@@ -128,6 +129,11 @@ public class EventsConfiguration {
     /** @param props settings @param env the environment @return apps and services */
     @Bean
     public Registry registry(EventsProperties props, Environment env) {
+        for (EventsProperties.App a : props.apps()) {
+            if (a.requireIdToken() && !props.oidc().enabled()) {
+                throw new IllegalStateException("drishti.events.apps[" + a.id() + "].require-id-token needs drishti.events.oidc.enabled");
+            }
+        }
         Registry r = new Registry(props.apps(), props.services(), env::getProperty);
         r.notes().forEach(n -> LOG.warn("{}", n));
         return r;
@@ -255,8 +261,9 @@ public class EventsConfiguration {
 
     /** @return the handshake checks */
     @Bean
-    public HandshakeConfigurator handshakeConfigurator(Broker broker, Registry registry, EventsProperties props, Audit audit, EventsMetrics metrics) {
-        return new HandshakeConfigurator(broker, registry, props, audit, metrics);
+    public HandshakeConfigurator handshakeConfigurator(Broker broker, Registry registry, EventsProperties props, Audit audit, EventsMetrics metrics,
+            KeyAttempts attempts) {
+        return new HandshakeConfigurator(broker, registry, props, audit, metrics, attempts);
     }
 
     /** @return the listening ports */
@@ -265,10 +272,16 @@ public class EventsConfiguration {
         return new Ports();
     }
 
-    /** @param ports ports @return the port filter, before everything else (and before the WebSocket upgrade) */
+    /** @param props settings @param clock ms @return wrong keys per address */
     @Bean
-    public FilterRegistrationBean<PortFilter> portFilter(Ports ports) {
-        FilterRegistrationBean<PortFilter> f = new FilterRegistrationBean<>(new PortFilter(ports));
+    public KeyAttempts keyAttempts(EventsProperties props, LongSupplier clock) {
+        return new KeyAttempts(props.limits().keyFailures(), props.limits().keyFailureWindowSeconds() * 1000L, clock);
+    }
+
+    /** @param props settings @return the port filter, first of the filters (and before the WebSocket upgrade); the side is chosen by {@link PortGuard} */
+    @Bean
+    public FilterRegistrationBean<PortFilter> portFilter(EventsProperties props) {
+        FilterRegistrationBean<PortFilter> f = new FilterRegistrationBean<>(new PortFilter(props.limits().bodyBytes()));
         f.setOrder(Ordered.HIGHEST_PRECEDENCE);
         f.addUrlPatterns("/*");
         return f;
@@ -292,6 +305,7 @@ public class EventsConfiguration {
             admin.setProperty("address", props.admin().address());
             factory.addAdditionalTomcatConnectors(admin);
             ports.adminConnector(admin);
+            factory.addContextValves(new PortGuard(ports, props.limits().bodyBytes()));
         };
     }
 

@@ -69,6 +69,8 @@ public final class OidcTokens {
     public static final String ALG = "RS256";
     private static final long UNKNOWN_KID_PAUSE_MS = 60_000;
     private static final int MAX_JWKS_BYTES = 1 << 20;
+    private static final long FIRST_FAILURE_PAUSE_MS = 5_000;
+    private static final long LONGEST_FAILURE_PAUSE_MS = 300_000;
 
     /** Reads the JWKS document at an address (replaceable in tests). */
     @FunctionalInterface
@@ -86,6 +88,8 @@ public final class OidcTokens {
     private volatile long loadedAt;
     private volatile long triedAt;
     private volatile String lastError;
+    private volatile long nextTryAt;
+    private volatile int failuresInRow;
 
     /**
      * @param settings the OIDC settings (enabled)
@@ -122,6 +126,17 @@ public final class OidcTokens {
      * @throws AuthException when any check fails (the words never contain the token)
      */
     public Principal check(String token) throws AuthException {
+        return check(token, settings.audience());
+    }
+
+    /**
+     * The same checks with another audience: an application's identity token carries its own client id as aud.
+     * @param token the token
+     * @param audience the audience the token must name
+     * @return the person
+     * @throws AuthException when refused (the words never contain the token)
+     */
+    public Principal check(String token, String audience) throws AuthException {
         // 1. shape and the fixed algorithm
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3) {
@@ -149,7 +164,7 @@ public final class OidcTokens {
         if (!settings.issuer().equals(p.path("iss").asText(null))) {
             throw refused("the token's issuer is not the configured one");
         }
-        if (!audienceHas(p.path("aud"), settings.audience())) {
+        if (!audienceHas(p.path("aud"), audience)) {
             throw refused("the token is not for this audience");
         }
         // 5. time, with the fixed skew
@@ -177,11 +192,14 @@ public final class OidcTokens {
 
     private RSAPublicKey key(String kid) {
         long now = clock.getAsLong();
-        if (loadedAt == 0 || now - loadedAt > settings.jwksRefreshMinutes() * 60_000L) {
+        // after a failed read the provider is asked again only after a pause (5 s, doubling to 5 min), whatever the tokens arriving
+        boolean mayTry = now >= nextTryAt;
+        if (mayTry && (loadedAt == 0 || now - loadedAt > settings.jwksRefreshMinutes() * 60_000L)) {
             load(now);
+            mayTry = false;
         }
         RSAPublicKey k = pick(kid);
-        if (k == null && now - triedAt > UNKNOWN_KID_PAUSE_MS) {
+        if (k == null && mayTry && now - triedAt > UNKNOWN_KID_PAUSE_MS) {
             load(now);
             k = pick(kid);
         }
@@ -205,8 +223,13 @@ public final class OidcTokens {
             keys = parseJwks(fetch.get(jwksUri));
             loadedAt = now;
             lastError = null;
+            failuresInRow = 0;
+            nextTryAt = 0;
         } catch (IOException | RuntimeException e) {
             lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            int n = Math.min(failuresInRow, 20);
+            failuresInRow = n + 1;
+            nextTryAt = now + Math.min(LONGEST_FAILURE_PAUSE_MS, FIRST_FAILURE_PAUSE_MS << n);
         } finally {
             lock.unlock();
         }
@@ -322,15 +345,19 @@ public final class OidcTokens {
         HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
         return uri -> {
             try {
-                HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build(),
-                        HttpResponse.BodyHandlers.ofByteArray());
-                if (r.statusCode() != 200) {
-                    throw new IOException("the JWKS address answered " + r.statusCode());
+                HttpResponse<java.io.InputStream> r = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build(),
+                        HttpResponse.BodyHandlers.ofInputStream());
+                // read at most the cap (plus one byte to know it was passed), then close: a larger answer is never held in memory
+                try (java.io.InputStream in = r.body()) {
+                    if (r.statusCode() != 200) {
+                        throw new IOException("the JWKS address answered " + r.statusCode());
+                    }
+                    byte[] body = in.readNBytes(MAX_JWKS_BYTES + 1);
+                    if (body.length > MAX_JWKS_BYTES) {
+                        throw new IOException("the JWKS document is larger than 1 MB");
+                    }
+                    return new String(body, StandardCharsets.UTF_8);
                 }
-                if (r.body().length > MAX_JWKS_BYTES) {
-                    throw new IOException("the JWKS document is larger than 1 MB");
-                }
-                return new String(r.body(), StandardCharsets.UTF_8);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IOException("interrupted");

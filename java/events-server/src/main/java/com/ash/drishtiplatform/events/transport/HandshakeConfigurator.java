@@ -26,8 +26,10 @@ import jakarta.websocket.server.ServerEndpointConfig;
 
 import com.ash.drishtiplatform.events.audit.Audit;
 import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.config.PortFilter;
 import com.ash.drishtiplatform.events.health.EventsMetrics;
 import com.ash.drishtiplatform.events.protocol.Frames;
+import com.ash.drishtiplatform.events.security.KeyAttempts;
 import com.ash.drishtiplatform.events.security.Registry;
 
 /**
@@ -41,6 +43,7 @@ public final class HandshakeConfigurator extends ServerEndpointConfig.Configurat
     private final EventsProperties props;
     private final Audit audit;
     private final EventsMetrics metrics;
+    private final KeyAttempts attempts;
 
     /**
      * @param broker the broker
@@ -48,13 +51,15 @@ public final class HandshakeConfigurator extends ServerEndpointConfig.Configurat
      * @param props settings
      * @param audit audit trail
      * @param metrics metrics
+     * @param attempts wrong keys per address
      */
-    public HandshakeConfigurator(Broker broker, Registry registry, EventsProperties props, Audit audit, EventsMetrics metrics) {
+    public HandshakeConfigurator(Broker broker, Registry registry, EventsProperties props, Audit audit, EventsMetrics metrics, KeyAttempts attempts) {
         this.broker = broker;
         this.registry = registry;
         this.props = props;
         this.audit = audit;
         this.metrics = metrics;
+        this.attempts = attempts;
     }
 
     @Override
@@ -101,8 +106,16 @@ public final class HandshakeConfigurator extends ServerEndpointConfig.Configurat
         boolean refused = false;
         String auth = first(request, "Authorization");
         if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            service = registry.serviceByKey(auth.substring(7).trim());
-            refused = service == null;
+            String address = PortFilter.currentAddress();
+            if (attempts.blocked(address)) {
+                refused = true;
+            } else {
+                service = registry.serviceByKey(auth.substring(7).trim());
+                refused = service == null;
+                if (refused) {
+                    attempts.failed(address);
+                }
+            }
         }
         String scheme = request.getRequestURI() == null ? null : request.getRequestURI().getScheme();
         boolean insecure = !props.allowInsecure() && !"wss".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(first(request, "X-Forwarded-Proto"));

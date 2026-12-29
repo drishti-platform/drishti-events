@@ -26,6 +26,13 @@ The first version: a standalone server for signals between the applications of o
   client gets its newest values first and a `gap` for what it missed, and never delays the others.
 - **Health, metrics and audit.** `health()` on every component, `/health` up or down, Prometheus metrics on the admin port, an audit
   trail in JSON lines with no payload, token, key or ticket.
+- **Hardened before the first release.** The two ports are kept apart by the listener that accepted the connection and the routed
+  path, and request paths that are not plain are refused; request bodies are limited before they are read; keys are at least 32
+  characters and wrong keys pause the address; connections not signed in yet are capped, and every cap is taken atomically; every
+  frame kind counts against a frame rate; a ticket names only the groups on its application's list; realm names are checked and the
+  server's own realms reserved; the identity provider's key list is read up to its cap and asked again only after a pause when it
+  fails; an application can get tickets for the person of an ID token (`idToken`, `require-id-token`). The checks and their tests are
+  listed in docs/SECURITY_CHECKS.md.
 - **A minimal admin screen of its own.** Connections, topics, rules with a tester, a live tail with data masked, health; vendored
   Drishti Elements grids, no CDN, no inline script.
 - **A Java client library without Spring.** `drishti-events-client`: connect, subscribe, publish, reconnect with resume, tickets.

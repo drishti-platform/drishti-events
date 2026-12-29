@@ -30,7 +30,9 @@ Without the command: `java -Xmx256m -jar drishti-events-<version>.jar --spring.c
 | 18500 public | `drishti.events.public.port` | `/events` (WebSocket), `/events/stream` and `/events/send` (Server-Sent Events), `/health`, `/api/v1/tickets`, `/api/v1/me/switches` | `0.0.0.0` (`public.address`) |
 | 18501 admin | `drishti.events.admin.port` | `/admin/` (the admin screen), `/admin/api/v1/*`, `/actuator/prometheus` | `127.0.0.1` (`admin.address`) |
 
-Each port answers only its own addresses (the admin port never serves `/events`, the public port never `/admin`). Behind a proxy that
+Each port answers only its own addresses (the admin port never serves `/events`, the public port never `/admin`). The side is decided
+by the listener that accepted the connection, never by a header, and a request path that is not plain (percent-encoding, `;` path
+parameters, backslashes, empty, `.` or `..` segments) is refused with 400 before anything else. Behind a proxy that
 serves the server under a sub-path, set `drishti.events.base-path` (for example `/signals`). Set `public.advertised-url` to the address
 applications use (`wss://events.example.org/events`); it appears in the admin screen.
 
@@ -49,8 +51,9 @@ drishti:
     apps:
       - id: blotter
         origins: ["https://blotter.example.org"]
-        key-env: BLOTTER_EVENTS_KEY        # only if this application mints tickets (section 5)
+        key-env: BLOTTER_EVENTS_KEY        # only if this application mints tickets (section 5); at least 32 characters
         realm: desk
+        groups: [fx-desk, rates-desk]      # the groups its tickets may name (section 5)
       - id: risk-card
         origins: ["https://risk.example.org", "https://risk-uat.example.org"]
 ```
@@ -109,7 +112,17 @@ POST /api/v1/tickets            Authorization: Bearer <application key>
 
 The person's channel is keyed by the realm and the user id. Applications sharing a `realm` must agree on user ids: that is your statement
 as the operator, written in the configuration. A ticket is accepted only on a connection whose origin belongs to an application of the
-ticket's realm. The Java client has `EventsTickets` for this call.
+ticket's realm. A realm is 1 to 64 of `a-z 0-9 . - _`; `oidc` and `service` are the server's own. The Java client has `EventsTickets`
+for this call.
+
+A ticket may name only the groups on the application's `groups` list; a request naming another group is refused (400). Keys
+(application, service, admin) are at least 32 characters, or the server does not start. Ten wrong keys from one address within a minute
+(`limits.key-failures`, `limits.key-failure-window-seconds`) pause that address (429) until the minute ends.
+
+**Tickets from an identity token.** An application that signs people in with the identity provider (Drishti's console) should pass the
+person's ID token instead of naming the person: `{"idToken": "..."}`. The server checks it like an OIDC sign-in, with the application's
+`id-token-audience` (its client id), and takes the person, roles and groups from it (groups not on the application's list are dropped).
+With `require-id-token: true` the application can get tickets only this way, so a leaked application key cannot name another person.
 
 ## 6. Service publishers
 

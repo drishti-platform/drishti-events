@@ -70,7 +70,13 @@ detail gives a lock's reason), `limit.connections`, `frame.invalid`.
 
 **Close codes.** 1000/1001 normal (1001 with `bye restart` and a jittered `reconnect.afterMs` at a planned stop), 1008 a slow client,
 4400 a bad frame, 4401 not authenticated or the token expired, 4403 forbidden (origin, wss required, closed by an administrator), 4408 no
-`hello` within 5 s, 4429 too fast or too many connections.
+`hello` within 5 s, 4429 too fast or too many connections. Every frame, of any kind and before `hello` too, counts against
+`limits.frames-per-second` (with `limits.frames-burst`); above it the connection gets `bye limit.rate` and 4429. Connections that have not
+signed in yet are capped server-wide (`limits.unauthenticated-connections`); one more gets `bye limit.connections` at once.
+
+**HTTP bodies.** On both ports a request body is at most `limits.body-bytes`: a larger declared length is answered 413 before any of it
+is read, and a body without a declared length is cut off at the limit (400). Request paths must be plain: percent-encoding, `;`,
+backslashes, empty, `.` or `..` segments are answered 400.
 
 ### Over Server-Sent Events (the `fetch` transport)
 
@@ -90,7 +96,7 @@ origins only, without credentials.
 | Method and address | Auth | Body → answer |
 |---|---|---|
 | `GET /health` | none | `{"status":"UP"}` 200, or `{"status":"DOWN"}` 503 |
-| `POST /api/v1/tickets` | `Bearer <application key>` | `{"user", "roles"?: [], "groups"?: []}` → `{"token", "expiresAt"}`; 401 without a known key |
+| `POST /api/v1/tickets` | `Bearer <application key>` | `{"user", "roles"?: [], "groups"?: []}` or `{"idToken"}` → `{"token", "expiresAt"}`; 401 without a known key or for an identity token not accepted; 400 for groups not on the application's list, or a `user` without `idToken` for an application with `require-id-token`; 429 while the address is paused after wrong keys |
 | `GET /api/v1/me/switches` | `Bearer <person token>` | → `{"share", "receive", "locked": {"share"?: reason, "receive"?: reason}}` |
 | `PUT /api/v1/me/switches` | `Bearer <person token>` | `{"share"?: bool, "receive"?: bool}` → the same shape; 409 `{"error":"locked","reason"}` when turning on a locked switch |
 
@@ -99,7 +105,7 @@ connections on `me.drishti-events.switch` (`kind: "switch"`, retained), with the
 
 ## 3. HTTP, admin port (`/admin/api/v1`)
 
-Sign in with `POST /session {"key"}` (204 and an HttpOnly, SameSite=Strict cookie; 401 for a wrong key; 403 when no admin sign-in is
+Sign in with `POST /session {"key"}` (204 and an HttpOnly, SameSite=Strict cookie; 401 for a wrong key; 429 while the address is paused after wrong keys; 403 when no admin sign-in is
 configured), or send an OIDC token with the admin role in `Authorization: Bearer`. `DELETE /session` signs out. Every other address
 answers 401 until signed in; requests with a body must be `application/json`.
 
@@ -143,5 +149,5 @@ client.close();
 | `EventsClient.Subscription` | `ready()` (the `subd`, or the refusal), `pattern()`, `close()` |
 | `EventsMessage` | id, topic, data (Jackson `JsonNode`), source, stream, seq, key, kind, time, retained, replayed |
 | `EventsException` | `code()`, `retry()`, the server's words |
-| `EventsTickets` | `new EventsTickets(baseUri, appKey).mint(user, roles, groups)` → `Ticket(token, expiresAt)`; 2-second timeout |
+| `EventsTickets` | `new EventsTickets(baseUri, appKey).mint(user, roles, groups)` or `.mintForIdToken(idToken)` → `Ticket(token, expiresAt)`; 2-second timeout |
 | `EventsTickets.health()` | `Health(state, words)`: `connected` when the public `/health` says UP, else `unreachable` with the reason; never throws, 2 seconds at most (for an operator's health page) |
