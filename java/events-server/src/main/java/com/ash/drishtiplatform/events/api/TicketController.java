@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ash.drishtiplatform.events.audit.Audit;
+import com.ash.drishtiplatform.events.config.PortFilter;
 import com.ash.drishtiplatform.events.config.EventsProperties;
 import com.ash.drishtiplatform.events.security.AuthException;
 import com.ash.drishtiplatform.events.security.KeyAttempts;
@@ -87,16 +88,16 @@ public class TicketController {
         if (!props.tickets().enabled()) {
             return ResponseEntity.status(404).body(Map.of("error", "tickets are off on this server"));
         }
-        String address = req.getRemoteAddr();
+        String address = PortFilter.client(req);
         if (attempts.blocked(address)) {
-            audit.write("refused", Map.of("reason", "ticket", "detail", "address paused after wrong keys"));
+            audit.write("refused", Map.of("reason", "ticket", "detail", "address paused after wrong keys", "address", address));
             return ResponseEntity.status(429).body(Map.of("error", "too many wrong keys from this address; try again later"));
         }
         EventsProperties.App app = authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)
                 ? registry.appByKey(authorization.substring(7).trim()) : null;
         if (app == null) {
             attempts.failed(address);
-            audit.write("refused", Map.of("reason", "ticket", "detail", "unknown application key"));
+            audit.write("refused", Map.of("reason", "ticket", "detail", "unknown application key", "address", address));
             return ResponseEntity.status(401).body(Map.of("error", "an application key is required"));
         }
         String asked = body.get("user") instanceof String u ? u.trim() : "";
@@ -119,7 +120,7 @@ public class TicketController {
             try {
                 p = tokens.oidc().checkIdToken(t, app.idTokenAudience());
             } catch (AuthException e) {
-                audit.write("refused", Map.of("reason", "ticket", "app", app.id(), "detail", e.getMessage()));
+                audit.write("refused", Map.of("reason", "ticket", "app", app.id(), "detail", e.getMessage(), "address", address));
                 return ResponseEntity.status(401).body(Map.of("error", "the identity token is not accepted: " + e.getMessage()));
             }
             if (!asked.isEmpty() && !asked.equals(p.subject())) {
@@ -138,7 +139,7 @@ public class TicketController {
             groups = list(body.get("groups"));
             List<String> notAllowed = groups.stream().filter(g -> !app.groups().contains(g)).toList();
             if (!notAllowed.isEmpty()) {
-                audit.write("refused", Map.of("reason", "ticket", "app", app.id(), "detail", "groups not on the application's list"));
+                audit.write("refused", Map.of("reason", "ticket", "app", app.id(), "detail", "groups not on the application's list", "address", address));
                 return ResponseEntity.badRequest().body(Map.of("error", "groups not on this application's list: " + String.join(", ", notAllowed)));
             }
         }
@@ -146,7 +147,8 @@ public class TicketController {
             return ResponseEntity.badRequest().body(Map.of("error", "user: 1 to 128 characters"));
         }
         TicketService.Ticket t = tickets.mint(app.id(), app.realm(), user, roles, groups, notAfter);
-        audit.write("ticket", Map.of("app", app.id(), "person", Principal.shortHash(app.realm() + ":" + user), "via", idToken != null ? "id-token" : "key"));
+        audit.write("ticket", Map.of("app", app.id(), "person", Principal.shortHash(app.realm() + ":" + user), "via", idToken != null ? "id-token" : "key",
+                "address", address));
         return ResponseEntity.ok(Map.of("token", t.token(), "expiresAt", t.expiresAt()));
     }
 

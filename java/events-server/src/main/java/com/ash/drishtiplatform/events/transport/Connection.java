@@ -62,6 +62,7 @@ public final class Connection implements Subscriber {
     private final String id;
     private final Sink sink;
     private final String origin;
+    private volatile String address = "";
     private final long openedAt;
     private final LongSupplier clock;
     private final EventsMetrics metrics;
@@ -454,6 +455,16 @@ public final class Connection implements Subscriber {
     /** @return the Origin header, or null */
     public String origin() {
         return origin;
+    }
+
+    /** @return the client's address, or empty */
+    public String address() {
+        return address;
+    }
+
+    /** @param a the client's address, set once when the connection opens */
+    void address(String a) {
+        address = a == null ? "" : a;
     }
 
     /** @return ms opened */

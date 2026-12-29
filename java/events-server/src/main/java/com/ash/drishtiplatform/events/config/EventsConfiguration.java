@@ -281,7 +281,8 @@ public class EventsConfiguration {
     /** @param props settings @return the port filter, first of the filters (and before the WebSocket upgrade); the side is chosen by {@link PortGuard} */
     @Bean
     public FilterRegistrationBean<PortFilter> portFilter(EventsProperties props) {
-        FilterRegistrationBean<PortFilter> f = new FilterRegistrationBean<>(new PortFilter(props.limits().bodyBytes()));
+        FilterRegistrationBean<PortFilter> f = new FilterRegistrationBean<>(
+                new PortFilter(props.limits().bodyBytes(), new ClientAddress(props.trustedProxies())));
         f.setOrder(Ordered.HIGHEST_PRECEDENCE);
         f.addUrlPatterns("/*");
         return f;

@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
@@ -40,11 +41,20 @@ public final class PortFilter extends OncePerRequestFilter {
 
     private static final ThreadLocal<String> ADDRESS = new ThreadLocal<>();
 
-    private final long bodyBytes;
+    private static final String CLIENT = PortFilter.class.getName() + ".client";
 
-    /** @param bodyBytes the largest body */
-    public PortFilter(long bodyBytes) {
+    private final long bodyBytes;
+    private final ClientAddress clients;
+
+    /** @param bodyBytes the largest body @param clients which address a request counts under */
+    public PortFilter(long bodyBytes, ClientAddress clients) {
         this.bodyBytes = bodyBytes;
+        this.clients = clients;
+    }
+
+    /** @return the client's address ({@link ClientAddress}) of a request that came through this filter, else its TCP peer */
+    public static String client(HttpServletRequest req) {
+        return req.getAttribute(CLIENT) instanceof String a ? a : req.getRemoteAddr();
     }
 
     /** @return the address of the request this thread is handling inside the filter, or null */
@@ -67,7 +77,9 @@ public final class PortFilter extends OncePerRequestFilter {
             res.setHeader("Cache-Control", "no-store");
         }
         HttpServletRequest r = req.getContentLengthLong() < 0 ? new Limited(req, bodyBytes) : req;
-        ADDRESS.set(req.getRemoteAddr());
+        String address = clients.resolve(req.getRemoteAddr(), Collections.list(req.getHeaders("X-Forwarded-For")));
+        req.setAttribute(CLIENT, address);
+        ADDRESS.set(address);
         try {
             chain.doFilter(r, res);
         } finally {

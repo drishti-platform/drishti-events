@@ -40,3 +40,5 @@ The first version: a standalone server for signals between the applications of o
 - **A Java client library without Spring.** `drishti-events-client`: connect, subscribe, publish, reconnect with resume, tickets.
 - **One settings document.** `docs/CONFIGURATION.md`, generated from the settings classes and checked by a test.
 - **An operator command.** `python tools/drishti_events.py start | stop | status | health | rules-check | config-doc`.
+- **Behind a proxy, the right client is counted.** `drishti.events.trusted-proxies` names the proxies whose forwarded address is believed,
+  for the wrong-key pause, the audit trail and the admin screen. None by default.

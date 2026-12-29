@@ -42,6 +42,7 @@ import com.ash.drishtiplatform.events.audit.Audit;
 import com.ash.drishtiplatform.events.channel.Channel;
 import com.ash.drishtiplatform.events.channel.StoredMessage;
 import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.config.PortFilter;
 import com.ash.drishtiplatform.events.health.Health;
 import com.ash.drishtiplatform.events.health.HealthService;
 import com.ash.drishtiplatform.events.protocol.Topics;
@@ -121,14 +122,15 @@ public class AdminController {
         if (!auth.configured()) {
             return ResponseEntity.status(403).body(Map.of("error", "admin sign-in is not configured (set the admin key variable or OIDC)"));
         }
-        if (attempts.blocked(req.getRemoteAddr())) {
-            audit.write("admin.signin", Map.of("ok", false, "reason", "paused"));
+        String address = PortFilter.client(req);
+        if (attempts.blocked(address)) {
+            audit.write("admin.signin", Map.of("ok", false, "reason", "paused", "address", address));
             return ResponseEntity.status(429).body(Map.of("error", "too many wrong keys from this address; try again later"));
         }
         String s = auth.signIn(body.get("key") instanceof String k ? k : null);
-        audit.write("admin.signin", Map.of("ok", s != null));
+        audit.write("admin.signin", Map.of("ok", s != null, "address", address));
         if (s == null) {
-            attempts.failed(req.getRemoteAddr());
+            attempts.failed(address);
             return ResponseEntity.status(401).body(Map.of("error", "the key is not right"));
         }
         ResponseCookie c = ResponseCookie.from(AdminAuth.COOKIE, s).httpOnly(true).sameSite("Strict").secure(req.isSecure())
@@ -169,6 +171,7 @@ public class AdminController {
         m.put("channels", broker.channels().all().size());
         m.put("retained", broker.channels().all().stream().mapToInt(c -> c.retainedAll().size()).sum());
         m.put("advertisedUrl", props.publicListener().advertisedUrl());
+        m.put("trustedProxies", props.trustedProxies());
         return ResponseEntity.ok(m);
     }
 
@@ -215,6 +218,7 @@ public class AdminController {
             r.put("transport", c.sink().kind());
             r.put("app", c.app() == null ? "" : c.app());
             r.put("origin", c.origin() == null ? "" : c.origin());
+            r.put("address", c.address());
             r.put("since", c.openedAt());
             r.put("subscriptions", c.subs().size());
             r.put("sent", c.sent());

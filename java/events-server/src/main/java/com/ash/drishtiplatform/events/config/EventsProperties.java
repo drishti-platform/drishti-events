@@ -39,6 +39,8 @@ public record EventsProperties(
         @DefaultValue("false") boolean allowMissingOrigin,
         @Doc("A URL path prefix for every address (for a proxy that serves the server under a sub-path), for example /signals. Empty: none.")
         @DefaultValue("") String basePath,
+        @Doc("The proxies (IP addresses or CIDR ranges) whose X-Forwarded-For header is believed, for the wrong-key counts, the audit trail and the admin screen. Empty (the default): no header is read and the address is the TCP peer. List only proxies you run that append the client's address to the header.")
+        @DefaultValue List<String> trustedProxies,
         @Doc("The public listener.") @Name("public") @DefaultValue Listener publicListener,
         @Doc("The admin listener and screen.") @DefaultValue Admin admin,
         @Doc("Protocol timings.") @DefaultValue Protocol protocol,
@@ -103,7 +105,7 @@ public record EventsProperties(
             @Doc("Frames a second per connection, of every kind (hello, sub, unsub, pub, replay, auth, ping, ...); above the rate and its burst the connection is closed (limit.rate). Publishes also keep their own lower rate.")
             @DefaultValue("100") int framesPerSecond,
             @Doc("Frames allowed at once above frames-per-second.") @DefaultValue("200") int framesBurst,
-            @Doc("Wrong keys (application, service or admin) from one address within the window after which that address is refused (429) until the window ends, even with a right key. The address is the TCP peer (an IPv6 address counts by its /64): application back ends and services must reach the server directly, not through the proxy the browsers use, or one caller's wrong keys pause everyone behind that proxy. Forwarded addresses are not read.")
+            @Doc("Wrong keys (application, service or admin) from one address within the window after which that address is refused (429) until the window ends, even with a right key. The address is the TCP peer (an IPv6 address counts by its /64), or the forwarded client address when the peer is listed in trusted-proxies. Callers behind a proxy or NAT that is not listed share one count, so one caller's wrong keys pause them all.")
             @DefaultValue("10") int keyFailures,
             @Doc("The window, in seconds, of key-failures; it starts at the first wrong key from the address.") @DefaultValue("60") int keyFailureWindowSeconds) {
     }

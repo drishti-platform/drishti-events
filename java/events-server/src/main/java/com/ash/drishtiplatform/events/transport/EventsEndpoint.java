@@ -40,7 +40,7 @@ public final class EventsEndpoint extends Endpoint {
     public void onOpen(Session session, EndpointConfig config) {
         handshake = (Broker.Handshake) config.getUserProperties().remove(HANDSHAKE);
         if (handshake == null) {
-            handshake = new Broker.Handshake(null, null, null, false, null, false);
+            handshake = new Broker.Handshake(null, null, null, false, null, false, null);
         }
         connection = broker.open(session, handshake);
         session.addMessageHandler(String.class, new MessageHandler.Whole<String>() {

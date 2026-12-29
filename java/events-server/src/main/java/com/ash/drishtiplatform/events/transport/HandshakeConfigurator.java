@@ -70,7 +70,8 @@ public final class HandshakeConfigurator extends ServerEndpointConfig.Configurat
         boolean ok = registry.appForOrigin(origin) != null;
         if (!ok) {
             metrics.connectionRefused("origin");
-            audit.write("refused", Map.of("reason", "origin", "origin", origin.length() > 200 ? origin.substring(0, 200) : origin));
+            audit.write("refused", Map.of("reason", "origin", "origin", origin.length() > 200 ? origin.substring(0, 200) : origin,
+                    "address", String.valueOf(PortFilter.currentAddress())));
         }
         return ok;
     }
@@ -120,7 +121,7 @@ public final class HandshakeConfigurator extends ServerEndpointConfig.Configurat
         String scheme = request.getRequestURI() == null ? null : request.getRequestURI().getScheme();
         boolean insecure = !props.allowInsecure() && !"wss".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(first(request, "X-Forwarded-Proto"));
         sec.getUserProperties().put(EventsEndpoint.HANDSHAKE,
-                new Broker.Handshake(origin, origin == null ? null : registry.appForOrigin(origin), service, refused, bearer, insecure));
+                new Broker.Handshake(origin, origin == null ? null : registry.appForOrigin(origin), service, refused, bearer, insecure, PortFilter.currentAddress()));
     }
 
     @Override

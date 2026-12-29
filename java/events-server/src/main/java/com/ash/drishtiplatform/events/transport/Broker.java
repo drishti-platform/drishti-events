@@ -87,9 +87,10 @@ public final class Broker implements HealthCheck {
     private record Resume(String personKey, long until) {
     }
 
-    /** What the handshake found. @param origin the Origin header @param app the app it names @param service a service signed in by key @param serviceKeyRefused a key was given and refused @param bearer a token from the sub-protocol @param insecure ws:// while not allowed */
+    /** What the handshake found. @param origin the Origin header @param app the app it names @param service a service signed in by key @param serviceKeyRefused a key was given and refused @param bearer a token from the sub-protocol @param insecure ws:// while not allowed * @param address the client's address (the TCP peer, or as forwarded by a trusted proxy)
+     */
     public record Handshake(String origin, EventsProperties.App app, EventsProperties.Service service, boolean serviceKeyRefused, String bearer,
-            boolean insecure) {
+            boolean insecure, String address) {
     }
 
     /**
@@ -145,6 +146,7 @@ public final class Broker implements HealthCheck {
         EventsProperties.Limits l = props.limits();
         Connection c = new Connection("c-" + run + "-" + Long.toString(ids.incrementAndGet(), 36), sink, hs.origin(),
                 hs.app() == null ? null : hs.app().id(), clock, metrics, l.queueFrames(), l.queueBytes());
+        c.address(hs.address());
         c.frameRate(new RateLimiter(l.framesPerSecond(), l.framesBurst(), clock.getAsLong()));
         c.start();
         connections.put(c.id(), c);
@@ -195,7 +197,7 @@ public final class Broker implements HealthCheck {
 
     private void refuse(Connection c, String reason, String code, String detail, int closeCode) {
         metrics.connectionRefused(reason);
-        audit.write("refused", fields("connection", c.id(), "reason", reason, "origin", c.origin(), "detail", detail));
+        audit.write("refused", fields("connection", c.id(), "reason", reason, "origin", c.origin(), "detail", detail, "address", c.address()));
         c.closeAfter(closeCode, Frames.bye(code, detail, closeCode == Frames.CLOSE_AUTH ? 2000 : -1));
     }
 
@@ -237,7 +239,7 @@ public final class Broker implements HealthCheck {
         metrics.framesIn(1);
         if (!c.takeFrame(clock.getAsLong())) {
             metrics.refused(Frames.LIMIT_RATE);
-            audit.write("refused", fields("connection", c.id(), "reason", "frame-rate", "origin", c.origin()));
+            audit.write("refused", fields("connection", c.id(), "reason", "frame-rate", "origin", c.origin(), "address", c.address()));
             c.closeAfter(Frames.CLOSE_TOO_FAST, Frames.bye(Frames.LIMIT_RATE, "more than " + props.limits().framesPerSecond() + " frames a second", 5000));
             return;
         }
@@ -352,7 +354,7 @@ public final class Broker implements HealthCheck {
         w.put("resumed", resumed);
         w.put("server", Version.SERVER);
         c.send(w);
-        audit.write("connect", fields("connection", c.id(), "person", p.shortHash(), "via", p.via(), "app", app, "origin", c.origin(), "resumed", resumed));
+        audit.write("connect", fields("connection", c.id(), "person", p.shortHash(), "via", p.via(), "app", app, "origin", c.origin(), "address", c.address(), "resumed", resumed));
     }
 
     private void auth(Connection c, JsonNode f) {

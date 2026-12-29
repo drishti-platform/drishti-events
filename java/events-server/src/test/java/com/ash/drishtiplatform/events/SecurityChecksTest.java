@@ -219,6 +219,22 @@ class SecurityChecksTest {
     }
 
     @Test
+    void aForwardedAddressFromAnUnlistedPeerIsIgnored() throws Exception {
+        Thread.sleep(2300); // a fresh window
+        for (int i = 0; i < 5; i++) {
+            assertEquals(401, forwarded(ports.publicPort(), "203.0.113." + i, "wrong-key-" + i));
+        }
+        assertEquals(429, forwarded(ports.publicPort(), "203.0.113.99", BLOTTER_KEY), "a new header value does not start a new count");
+        Thread.sleep(2300);
+    }
+
+    private int forwarded(int port, String from, String key) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/tickets")).header("Content-Type", "application/json")
+                .header("X-Forwarded-For", from).header("Authorization", "Bearer " + key)
+                .POST(HttpRequest.BodyPublishers.ofString("{\"user\":\"alice\"}")).build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test
     void unauthenticatedConnectionsAreCapped() throws Exception {
         waitNoUnsignedConnections();
         URI ws = URI.create("ws://127.0.0.1:" + ports.publicPort() + "/events");

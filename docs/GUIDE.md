@@ -118,9 +118,20 @@ for this call.
 A ticket may name only the groups on the application's `groups` list; a request naming another group is refused (400). Keys
 (application, service, admin) are at least 32 characters, or the server does not start. Ten wrong keys from one address within a minute
 (`limits.key-failures`, `limits.key-failure-window-seconds`) pause that address (429) until the minute ends. The address is the
-TCP peer (an IPv6 address counts by its /64); forwarded-address headers are not read. So **application back ends and services reach
-Events directly, not through the proxy the browsers use**: behind a shared proxy or NAT, one caller's wrong keys would pause every key
-holder on that address. Browsers sign in with tokens, which are not counted, so they may come through the proxy.
+TCP peer (an IPv6 address counts by its /64). Behind a proxy that is not listed (below), every caller has the proxy's address, so one
+caller's wrong keys pause them all: let application back ends and services reach Events directly, or list the proxy. Browsers sign in
+with tokens, which are not counted.
+
+**Behind a proxy.** List the proxies you run in `drishti.events.trusted-proxies` (IP addresses or CIDR ranges; empty by default). When
+the TCP peer is listed, the client's address is read from `X-Forwarded-For`, from the right, past every listed address; that address is
+the one counted, written in the audit trail and shown in the admin screen. From any other peer the header is ignored, so a caller cannot
+choose the address it is counted under. A listed proxy must append the address it received the request from.
+
+```yaml
+drishti:
+  events:
+    trusted-proxies: ["10.0.0.5", "10.1.0.0/16"]
+```
 
 **Tickets from an identity token.** An application that signs people in with the identity provider (Drishti's console) should pass the
 person's ID token instead of naming the person: `{"idToken": "..."}`. The server checks it like an OIDC sign-in, with the application's
@@ -132,6 +143,23 @@ cannot name another person; the server does not start when such an application h
 The ticket's person is the token's `subject-claim` in the application's realm. Choose the claim (`oidc.subject-claim`) so that it gives
 the same user id the other applications of that realm name in their tickets; otherwise one person becomes two (and a person signed in
 directly with an OIDC token is in the `oidc` realm, not in the application's).
+
+**Drishti's console** is one such application (its own settings: Drishti's ADMIN_GUIDE, "Drishti Events"). With single sign-on:
+
+```yaml
+drishti:
+  events:
+    oidc: {enabled: true, issuer: "https://idp.example.org", audience: drishti-events, jwks-uri: "https://idp.example.org/jwks"}
+    apps:
+      - id: drishti-console
+        origins: ["https://drishti.example.org"]
+        key-env: DRISHTI_CONSOLE_EVENTS_KEY      # at least 32 characters; the same value the Drishti server reads
+        require-id-token: true
+        id-token-audience: drishti-console       # the console's OIDC client id
+        groups: [fx-desk, rates-desk]
+```
+
+A console with its own sign-in leaves `require-id-token` false and `id-token-audience` empty, and mints by key.
 
 ## 6. Service publishers
 

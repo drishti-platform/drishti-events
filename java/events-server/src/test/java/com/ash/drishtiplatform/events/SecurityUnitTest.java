@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
+import com.ash.drishtiplatform.events.config.ClientAddress;
 import com.ash.drishtiplatform.events.admin.AdminAuth;
 import com.ash.drishtiplatform.events.config.EventsProperties;
 import com.ash.drishtiplatform.events.config.PortGuard;
@@ -295,5 +296,28 @@ class SecurityUnitTest {
             assertTrue(!PortGuard.plain(bad), bad);
         }
         assertTrue(PortGuard.plain("/admin/vendor/drishti-elements/4.2.1/x.js"), "dots inside a segment are fine");
+    }
+
+    @Test
+    void forwardedAddressesAreReadOnlyFromTrustedProxies() {
+        ClientAddress none = new ClientAddress(List.of());
+        assertEquals("10.0.0.5", none.resolve("10.0.0.5", List.of("203.0.113.9")), "by default no header is read");
+        ClientAddress c = new ClientAddress(List.of("10.0.0.5", "10.1.0.0/16", "fd00::/8"));
+        assertEquals("198.51.100.7", c.resolve("198.51.100.7", List.of("203.0.113.9")), "an unlisted peer is the client");
+        assertEquals("203.0.113.9", c.resolve("10.0.0.5", List.of("203.0.113.9")));
+        assertEquals("203.0.113.9", c.resolve("10.0.0.5", List.of("1.2.3.4, 203.0.113.9, 10.1.2.3")), "what the client wrote is never reached");
+        assertEquals("203.0.113.9", c.resolve("10.0.0.5", List.of("1.2.3.4", "203.0.113.9:5123")), "several header lines; a port is dropped");
+        assertEquals("10.0.0.5", c.resolve("10.0.0.5", List.of()), "no header: the proxy");
+        assertEquals("10.0.0.5", c.resolve("10.0.0.5", List.of("evil.example.org")), "never a name");
+        assertEquals("10.1.0.9", c.resolve("10.0.0.5", List.of("junk, 10.1.0.9")), "the nearest known hop");
+        assertEquals("10.1.0.9", c.resolve("10.0.0.5", List.of("10.1.0.9")), "all listed: the leftmost");
+        assertEquals(java.net.InetAddress.ofLiteral("2001:db8::1").getHostAddress(), c.resolve("fd00::1", List.of("[2001:db8::1]:443")));
+    }
+
+    @Test
+    void trustedProxiesMustBeAddressesOrRanges() {
+        for (String bad : List.of("proxy.example.org", "10.0.0.0/0", "10.0.0.0/33", "10.0.0/8", "1", "fd00::/x")) {
+            assertThrows(IllegalStateException.class, () -> new ClientAddress(List.of(bad)), bad);
+        }
     }
 }

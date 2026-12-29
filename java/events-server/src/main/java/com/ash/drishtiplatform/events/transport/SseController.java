@@ -30,6 +30,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import com.ash.drishtiplatform.events.audit.Audit;
 import com.ash.drishtiplatform.events.config.EventsProperties;
+import com.ash.drishtiplatform.events.config.PortFilter;
 import com.ash.drishtiplatform.events.health.EventsMetrics;
 import com.ash.drishtiplatform.events.protocol.Frames;
 import com.ash.drishtiplatform.events.security.KeyAttempts;
@@ -94,7 +95,8 @@ public class SseController {
         EventsProperties.App app = org == null ? null : registry.appForOrigin(org);
         if (org != null && app == null) {
             metrics.connectionRefused("origin");
-            audit.write("refused", Map.of("reason", "origin", "origin", org.length() > 200 ? org.substring(0, 200) : org, "transport", "sse"));
+            audit.write("refused", Map.of("reason", "origin", "origin", org.length() > 200 ? org.substring(0, 200) : org, "transport", "sse",
+                    "address", PortFilter.client(req)));
             return refuse(res, 403, "this origin is not registered");
         }
         if (!props.allowInsecure() && !req.isSecure() && !"https".equalsIgnoreCase(req.getHeader("X-Forwarded-Proto"))) {
@@ -116,7 +118,7 @@ public class SseController {
         EventsProperties.Service service = null;
         if (bearer != null) {
             // a key is counted and paused exactly as at the WebSocket handshake; a signed token (three parts) is checked at hello
-            String address = req.getRemoteAddr();
+            String address = PortFilter.client(req);
             if (attempts.blocked(address)) {
                 return refuse(res, 429, "too many wrong keys from this address; try again later");
             }
@@ -124,11 +126,11 @@ public class SseController {
             if (service == null && bearer.chars().filter(ch -> ch == '.').count() != 2) {
                 attempts.failed(address);
                 metrics.connectionRefused("service-key");
-                audit.write("refused", Map.of("reason", "service-key", "transport", "sse"));
+                audit.write("refused", Map.of("reason", "service-key", "transport", "sse", "address", address));
                 return refuse(res, 401, "the service key is not known");
             }
         }
-        Broker.Handshake hs = new Broker.Handshake(org, app, service, false, service == null ? bearer : null, false);
+        Broker.Handshake hs = new Broker.Handshake(org, app, service, false, service == null ? bearer : null, false, PortFilter.client(req));
         SseEmitter emitter = new SseEmitter(0L);
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Accel-Buffering", "no");

@@ -7,6 +7,7 @@ drishti:
     data-dir: ${DRISHTI_EVENTS_DATA}
     rules-file: ${DRISHTI_EVENTS_HOME}/config/events-rules.yaml
     allow-insecure: false            # true only for a demo on one machine (ws://); production uses wss:// at the server or a proxy
+    trusted-proxies: []              # e.g. ["10.0.0.5", "10.1.0.0/16"]: whose X-Forwarded-For is believed; empty: nobody's
     public:
       port: 18500
       address: 0.0.0.0
