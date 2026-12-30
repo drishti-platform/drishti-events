@@ -28,7 +28,7 @@ public final class EventsEndpoint extends Endpoint {
     static final String HANDSHAKE = "drishti.events.handshake";
 
     private final Broker broker;
-    private Connection connection;
+    private volatile Connection connection;
     private Broker.Handshake handshake;
 
     /** @param broker the broker */
@@ -43,6 +43,11 @@ public final class EventsEndpoint extends Endpoint {
             handshake = new Broker.Handshake(null, null, null, false, null, false, null);
         }
         connection = broker.open(session, handshake);
+        if (!session.isOpen()) {
+            // refused and closed while opening: the container's close callback ran before the connection was here to give back
+            broker.closed(connection);
+            return;
+        }
         session.addMessageHandler(String.class, new MessageHandler.Whole<String>() {
             @Override
             public void onMessage(String text) {

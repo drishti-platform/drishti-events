@@ -72,7 +72,7 @@ detail gives a lock's reason), `limit.connections`, `frame.invalid`.
 4400 a bad frame, 4401 not authenticated or the token expired, 4403 forbidden (origin, wss required, closed by an administrator), 4408 no
 `hello` within 5 s, 4429 too fast or too many connections. Every frame, of any kind and before `hello` too, counts against
 `limits.frames-per-second` (with `limits.frames-burst`); above it the connection gets `bye limit.rate` and 4429. Connections that have not
-signed in yet are capped server-wide (`limits.unauthenticated-connections`); one more gets `bye limit.connections` at once.
+signed in yet are capped server-wide (`limits.unauthenticated-connections`), and one address holds at most `limits.unauthenticated-connections-per-address` of them; one more gets `bye limit.connections` at once.
 
 **HTTP bodies.** On both ports a request body is at most `limits.body-bytes`: a larger declared length is answered 413 before any of it
 is read, and a body without a declared length is cut off at the limit (400). Request paths must be plain: percent-encoding, `;`,

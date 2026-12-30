@@ -120,24 +120,32 @@ class SecurityUnitTest {
                 "groups", 60, 60);
         AtomicInteger fetches = new AtomicInteger();
         long[] now = {1_800_000_000_000L};
+        TestTokens idp = new TestTokens();
+        boolean[] down = {false};
         OidcTokens check = new OidcTokens(s, false, () -> now[0], uri -> {
             fetches.incrementAndGet();
-            throw new IOException("down");
+            if (down[0]) {
+                throw new IOException("down");
+            }
+            return idp.jwks();
         });
-        String token = new TestTokens().person("alice", List.of(), List.of(), now[0] / 1000 + 300);
+        String token = idp.person("alice", List.of(), List.of(), now[0] / 1000 + 100_000);
+        check.check(token);
+        down[0] = true;
+        now[0] += 3_601_000;                                            // the keys are due: the old ones serve while the provider is down
         for (int i = 0; i < 20; i++) {
-            assertThrows(AuthException.class, () -> check.check(token));
+            check.check(token);
         }
-        assertEquals(1, fetches.get(), "twenty tokens while the provider is down ask it once");
+        assertEquals(2, fetches.get(), "twenty tokens while the provider is down ask it once");
         now[0] += 4_000;
-        assertThrows(AuthException.class, () -> check.check(token));
-        assertEquals(1, fetches.get(), "still within the first pause (5 s)");
+        check.check(token);
+        assertEquals(2, fetches.get(), "still within the first pause (5 s)");
         now[0] += 1_100;
-        assertThrows(AuthException.class, () -> check.check(token));
-        assertEquals(2, fetches.get(), "asked again after the pause");
+        check.check(token);
+        assertEquals(3, fetches.get(), "asked again after the pause");
         now[0] += 5_100;
-        assertThrows(AuthException.class, () -> check.check(token));
-        assertEquals(2, fetches.get(), "the pause doubles after each failure in a row");
+        check.check(token);
+        assertEquals(3, fetches.get(), "with keys held the pause doubles after each failure in a row");
     }
 
     @Test
@@ -195,7 +203,7 @@ class SecurityUnitTest {
 
     @Test
     void connectionCapsAreTakenAtomically() throws Exception {
-        ConnectionCounts counts = new ConnectionCounts(50, 1000, 3);
+        ConnectionCounts counts = new ConnectionCounts(50, 50, 1000, 3);
         AtomicInteger pending = new AtomicInteger();
         AtomicInteger signed = new AtomicInteger();
         CountDownLatch go = new CountDownLatch(1);
@@ -204,7 +212,7 @@ class SecurityUnitTest {
             pool.submit(() -> {
                 go.await();
                 for (int i = 0; i < 100; i++) {
-                    if (counts.tryPending()) {
+                    if (counts.tryPending("10.0.0.1")) {
                         pending.incrementAndGet();
                     }
                     if (counts.trySigned("realm:alice") == null) {
@@ -224,7 +232,7 @@ class SecurityUnitTest {
         counts.releaseSigned("realm:alice");
         assertEquals(null, counts.trySigned("realm:alice"), "a released place can be taken again");
         assertEquals(4, counts.signed(), "alice 3 and bob 1");
-        ConnectionCounts server = new ConnectionCounts(1, 2, 10);
+        ConnectionCounts server = new ConnectionCounts(1, 1, 2, 10);
         assertEquals(null, server.trySigned(null));
         assertEquals(null, server.trySigned("r:a"));
         assertEquals("server", server.trySigned("r:b"));
@@ -249,7 +257,7 @@ class SecurityUnitTest {
     }
 
     @Test
-    void pastTheTableUntrackedAddressesAreNeverPaused() {
+    void pastTheTableUntrackedAddressesShareOneCount() {
         long[] now = {1_000};
         KeyAttempts a = new KeyAttempts(3, 60_000, () -> now[0]);
         for (int i = 0; i < KeyAttempts.MAX_ADDRESSES; i++) {
@@ -259,12 +267,26 @@ class SecurityUnitTest {
             }
         }
         assertTrue(a.blocked("10.0.0.5"), "a tracked address stays paused");
-        for (int k = 0; k < 5; k++) {
-            a.failed("192.0.2.1");
+        assertTrue(!a.blocked("192.0.2.1"), "nothing counted past the table yet");
+        for (int k = 0; k < 3; k++) {
+            a.failed("192.0.2." + k);
         }
-        assertTrue(!a.blocked("192.0.2.1"), "an address past the table is not paused (fail open: keys are long)");
-        assertTrue(!a.blocked("192.0.2.2"), "nor any other untracked address");
+        assertTrue(a.blocked("192.0.2.200"), "untracked addresses share one count");
+        now[0] += 60_000;
+        assertTrue(!a.blocked("192.0.2.200"), "the shared window ends too");
         assertTrue(a.size() <= KeyAttempts.MAX_ADDRESSES);
+    }
+
+    @Test
+    void silentSocketsOfOneAddressDoNotTakeEveryPendingPlace() {
+        ConnectionCounts counts = new ConnectionCounts(4, 2, 100, 10);
+        assertTrue(counts.tryPending("10.0.0.1"));
+        assertTrue(counts.tryPending("10.0.0.1"));
+        assertTrue(!counts.tryPending("10.0.0.1"), "one address has its share");
+        assertTrue(counts.tryPending("10.0.0.2"), "another still signs in");
+        counts.releasePending("10.0.0.1");
+        assertTrue(counts.tryPending("10.0.0.1"));
+        assertEquals(3, counts.pending());
     }
 
     @Test

@@ -39,10 +39,12 @@ import com.ash.drishtiplatform.events.config.Ports;
     "drishti.events.allow-insecure=true", "drishti.events.rules-check-seconds=0", "drishti.events.trusted-proxies=127.0.0.1",
     "drishti.events.limits.key-failures=3",
     "drishti.events.apps[0].id=blotter", "drishti.events.apps[0].origins[0]=http://blotter.test", "drishti.events.apps[0].key-env=TP_BLOTTER_KEY",
-    "TP_BLOTTER_KEY=tp-blotter-key-0123456789abcdef0123"})
+    "TP_BLOTTER_KEY=tp-blotter-key-0123456789abcdef0123", "drishti.events.admin.key-env=TP_ADMIN_KEY",
+    "TP_ADMIN_KEY=tp-admin-key-0123456789abcdef0123456"})
 class TrustedProxyTest {
 
     private static final String KEY = "tp-blotter-key-0123456789abcdef0123";
+    private static final String ADMIN_KEY = "tp-admin-key-0123456789abcdef0123456";
     private static Path data;
 
     @Autowired
@@ -60,6 +62,17 @@ class TrustedProxyTest {
         return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ports.publicPort() + "/api/v1/tickets"))
                 .header("Content-Type", "application/json").header("X-Forwarded-For", forwardedFor).header("Authorization", "Bearer " + key)
                 .POST(HttpRequest.BodyPublishers.ofString("{\"user\":\"alice\"}")).build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test
+    void theAdminCookieIsSecureWhenTheListedProxyTerminatedTls() throws Exception {
+        for (String proto : new String[] {"https", "http"}) {
+            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ports.adminPort() + "/admin/api/v1/session"))
+                    .header("Content-Type", "application/json").header("X-Forwarded-Proto", proto)
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"key\":\"" + ADMIN_KEY + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, r.statusCode(), r.body());
+            assertEquals("https".equals(proto), r.headers().firstValue("Set-Cookie").orElseThrow().contains("Secure"), proto);
+        }
     }
 
     @Test

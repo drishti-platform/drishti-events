@@ -85,10 +85,17 @@ public final class EventsTickets {
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
         try {
             HttpResponse<String> res = http.send(r, HttpResponse.BodyHandlers.ofString());
-            JsonNode n = JSON.readTree(res.body());
-            if (res.statusCode() != 200) {
-                throw new EventsException("ticket", n.path("error").asText("refused (" + res.statusCode() + ")"), res.statusCode() >= 500);
+            int status = res.statusCode();
+            if (status != 200) {
+                String why = "refused (" + status + ")";
+                try {
+                    why = JSON.readTree(res.body()).path("error").asText(why);
+                } catch (IOException notJson) {
+                    // a proxy's own error page: the status says it
+                }
+                throw new EventsException("ticket", why, status >= 500 || status == 429);
             }
+            JsonNode n = JSON.readTree(res.body());
             return new Ticket(n.path("token").asText(), n.path("expiresAt").asLong());
         } catch (IOException e) {
             throw new EventsException("unreachable", "the events server cannot be reached: " + e.getMessage(), true);

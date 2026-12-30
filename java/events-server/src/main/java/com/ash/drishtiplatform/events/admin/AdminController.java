@@ -133,7 +133,7 @@ public class AdminController {
             attempts.failed(address);
             return ResponseEntity.status(401).body(Map.of("error", "the key is not right"));
         }
-        ResponseCookie c = ResponseCookie.from(AdminAuth.COOKIE, s).httpOnly(true).sameSite("Strict").secure(req.isSecure())
+        ResponseCookie c = ResponseCookie.from(AdminAuth.COOKIE, s).httpOnly(true).sameSite("Strict").secure(PortFilter.secure(req))
                 .path(req.getContextPath() + "/admin").maxAge(auth.sessionMinutes() * 60L).build();
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, c.toString()).build();
     }

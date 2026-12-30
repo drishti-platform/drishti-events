@@ -143,6 +143,46 @@ class SecurityChecksTest {
         }
     }
 
+    @Test
+    void replayedMessagesObeyTheQueueLimitOfASlowClient() throws Exception {
+        java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+        com.ash.drishtiplatform.events.transport.Sink stuck = new com.ash.drishtiplatform.events.transport.Sink() {
+            @Override
+            public void write(List<String> frames) throws java.io.IOException {
+                try {
+                    never.await();
+                } catch (InterruptedException e) {
+                    throw new java.io.IOException(e);
+                }
+            }
+
+            @Override
+            public void close(int code, String words) {
+                never.countDown();
+            }
+
+            @Override
+            public String kind() {
+                return "ws";
+            }
+        };
+        Broker.Handshake hs = new Broker.Handshake("http://blotter.test", null, null, false, null, false, "203.0.113.77");
+        var c = broker.open(stuck, hs);
+        try {
+            broker.onText(c, "{\"t\":\"hello\",\"v\":1,\"token\":\"" + ticket("slow") + "\"}", hs);
+            String data = "x".repeat(15_000);
+            for (int i = 0; i < 20; i++) {
+                broker.onText(c, "{\"t\":\"pub\",\"id\":\"p" + i + "\",\"topic\":\"me.ctx.k" + i + "\",\"data\":\"" + data + "\"}", hs);
+            }
+            for (int i = 0; i < 6; i++) {
+                broker.onText(c, "{\"t\":\"sub\",\"id\":\"s" + i + "\",\"topic\":\"me.ctx.>\",\"after\":{\"me\":{\"seq\":0}}}", hs);
+            }
+            assertTrue(c.dropped() > 0, "the replayed copies left the queue at its limit");
+        } finally {
+            broker.closed(c);
+        }
+    }
+
     // ------------------------------------------------------------------ HIGH: the admin port
 
     @Test

@@ -35,6 +35,26 @@ class EventsClientTest {
     }
 
     @Test
+    void aRefusedTicketIsReadByItsStatusAndTooManyIsWorthAnotherTry() throws Exception {
+        com.sun.net.httpserver.HttpServer s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/api/v1/tickets", x -> {
+            byte[] body = "<html>slow down</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            x.sendResponseHeaders(429, body.length);
+            x.getResponseBody().write(body);
+            x.close();
+        });
+        s.start();
+        try {
+            EventsTickets t = new EventsTickets(URI.create("http://127.0.0.1:" + s.getAddress().getPort()), "k");
+            EventsException e = org.junit.jupiter.api.Assertions.assertThrows(EventsException.class, () -> t.mint("alice"));
+            assertEquals("ticket", e.code());
+            org.junit.jupiter.api.Assertions.assertTrue(e.retry());
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    @Test
     void anUnreachableServerFailsTheConnectAndRefusesPublishes() throws Exception {
         EventsClient c = EventsClient.builder(URI.create("ws://127.0.0.1:9/events")).reconnect(false).build();
         try {

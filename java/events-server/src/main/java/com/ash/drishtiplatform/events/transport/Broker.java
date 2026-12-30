@@ -119,7 +119,7 @@ public final class Broker implements HealthCheck {
         this.clock = clock;
         this.hlc = new Hlc(clock);
         EventsProperties.Limits l = props.limits();
-        this.counts = new ConnectionCounts(l.unauthenticatedConnections(), l.connections(), l.connectionsPerPerson());
+        this.counts = new ConnectionCounts(l.unauthenticatedConnections(), l.unauthenticatedConnectionsPerAddress(), l.connections(), l.connectionsPerPerson());
     }
 
     // ---------------------------------------------------------------- connections
@@ -150,7 +150,7 @@ public final class Broker implements HealthCheck {
         c.frameRate(new RateLimiter(l.framesPerSecond(), l.framesBurst(), clock.getAsLong()));
         c.start();
         connections.put(c.id(), c);
-        boolean placed = counts.tryPending();
+        boolean placed = counts.tryPending(c.address());
         if (placed) {
             c.holdPending();
         }
@@ -164,7 +164,8 @@ public final class Broker implements HealthCheck {
             refuse(c, "origin", Frames.FORBIDDEN, "no Origin header: only a service key may connect without one", Frames.CLOSE_FORBIDDEN);
         } else if (!placed) {
             refuse(c, "limit-unauthenticated", Frames.LIMIT_CONNECTIONS, "the server has " + l.unauthenticatedConnections()
-                    + " connections that have not signed in", Frames.CLOSE_TOO_FAST);
+                    + " connections that have not signed in (at most "
+                    + l.unauthenticatedConnectionsPerAddress() + " from one address)", Frames.CLOSE_TOO_FAST);
         }
         return c;
     }
@@ -188,7 +189,7 @@ public final class Broker implements HealthCheck {
     /** Gives back the places a connection holds in the counts (each once). */
     private void release(Connection c) {
         if (c.dropPending()) {
-            counts.releasePending();
+            counts.releasePending(c.address());
         }
         if (c.dropSigned()) {
             counts.releaseSigned(c.signedPerson());
@@ -326,7 +327,7 @@ public final class Broker implements HealthCheck {
         }
         c.holdSigned(pk);
         if (c.dropPending()) {
-            counts.releasePending();
+            counts.releasePending(c.address());
         }
         if (connections.get(c.id()) != c) {
             // closed while signing in: give the place back
@@ -456,7 +457,6 @@ public final class Broker implements HealthCheck {
         boolean receive = st == null || st.receive();
         long receiveSince = st == null ? 0 : st.receiveSince();
         JsonNode after = f.path("after").path(ch.stream());
-        List<ObjectNode> out = new ArrayList<>();
         ch.locked(() -> {
             Connection.Sub old = c.subs().put(id, new Connection.Sub(id, idNode, pattern, ch));
             if (old != null && old.channel() != ch) {
@@ -479,22 +479,29 @@ public final class Broker implements HealthCheck {
                 }
             }
             subd.put("recovered", recovered);
-            out.add(subd);
+            c.send(subd);
             for (StoredMessage m : missed) {
                 if (Topics.matches(pattern, m.topic()) && (receive || Topics.SWITCH_TOPIC.equals(m.topic())) && m.at() >= receiveSince) {
-                    out.add(m.frame().deepCopy().put("replayed", true));
+                    queueAgain(c, ch.stream(), m, "replayed");
                 }
             }
             if (f.path("retained").asBoolean(false)) {
                 for (StoredMessage m : ch.retained(pattern)) {
                     if (receive || Topics.SWITCH_TOPIC.equals(m.topic())) {
-                        out.add(m.frame().deepCopy().put("retained", true));
+                        queueAgain(c, ch.stream(), m, "retained");
                     }
                 }
             }
-            out.forEach(c::send);
             return null;
         });
+    }
+
+    /**
+     * A stored message sent again (replayed or retained) waits as a message, not as a control frame: a slow client loses it to the
+     * queue's limits (with a gap) instead of the server holding every copy.
+     */
+    private static void queueAgain(Connection c, String stream, StoredMessage m, String mark) {
+        c.enqueueMessage(Frames.text(m.frame().deepCopy().put(mark, true)), stream, m.seq(), m.retainKey(), 0);
     }
 
     private void unsub(Connection c, JsonNode f) {
@@ -631,7 +638,7 @@ public final class Broker implements HealthCheck {
             }
             boolean wanted = c.subs().values().stream().anyMatch(s -> Topics.matches(s.pattern(), m.topic()));
             if (wanted && (st == null || st.receive() || Topics.SWITCH_TOPIC.equals(m.topic())) && (st == null || m.at() >= st.receiveSince())) {
-                c.send(m.frame().deepCopy().put("replayed", true));
+                queueAgain(c, ch.stream(), m, "replayed");
             }
         }
     }

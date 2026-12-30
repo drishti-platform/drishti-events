@@ -22,9 +22,9 @@ import java.util.function.LongSupplier;
 /**
  * Wrong keys per address: after {@code limit} wrong keys (application, service or admin) from one address within the window, that address
  * is refused until the window ends, even with a right key, so keys cannot be guessed at speed. The window starts at the first wrong key.
- * An IPv6 address counts by its /64 (one host usually holds a whole /64). At most {@value #MAX_ADDRESSES} addresses are tracked; past
- * that, an untracked address is not counted and never paused (fail open: keys are at least 32 characters, so this only stops the table
- * from pausing everyone at once).
+ * An IPv6 address counts by its /64 (one host usually holds a whole /64). At most {@value #MAX_ADDRESSES} addresses are tracked one by
+ * one; past that, every untracked address shares one count, so filling the table (one IPv6 /48 can) does not stop the throttle. Tracked
+ * addresses keep their own counts.
  */
 public final class KeyAttempts {
 
@@ -35,6 +35,8 @@ public final class KeyAttempts {
     private final long windowMs;
     private final LongSupplier clock;
     private final Map<String, Window> byAddress = new ConcurrentHashMap<>();
+
+    private Window overflow;                                    // guarded by this: the one count of the untracked addresses
 
     private record Window(long start, int failures) {
     }
@@ -56,6 +58,11 @@ public final class KeyAttempts {
      */
     public boolean blocked(String address) {
         Window w = byAddress.get(key(address));
+        if (w == null && byAddress.size() >= MAX_ADDRESSES) {
+            synchronized (this) {
+                w = overflow;
+            }
+        }
         long now = clock.getAsLong();
         return w != null && now - w.start() < windowMs && w.failures() >= limit;
     }
@@ -67,17 +74,24 @@ public final class KeyAttempts {
         if (!byAddress.containsKey(k) && byAddress.size() >= MAX_ADDRESSES) {
             byAddress.values().removeIf(w -> now - w.start() >= windowMs);
             if (byAddress.size() >= MAX_ADDRESSES) {
+                synchronized (this) {
+                    overflow = next(overflow, now);
+                }
                 return;
             }
         }
-        byAddress.compute(k, (x, w) -> w == null || now - w.start() >= windowMs ? new Window(now, 1) : new Window(w.start(), w.failures() + 1));
+        byAddress.compute(k, (x, w) -> next(w, now));
+    }
+
+    private Window next(Window w, long now) {
+        return w == null || now - w.start() >= windowMs ? new Window(now, 1) : new Window(w.start(), w.failures() + 1);
     }
 
     /**
      * @param address a numeric address as the servlet container gives it (IPv4, IPv6, IPv6 in brackets)
      * @return the counting key: the IPv4 address, or the IPv6 /64 prefix
      */
-    static String key(String address) {
+    public static String key(String address) {
         String a = address == null ? "" : address.trim();
         if (a.startsWith("[") && a.endsWith("]")) {
             a = a.substring(1, a.length() - 1);

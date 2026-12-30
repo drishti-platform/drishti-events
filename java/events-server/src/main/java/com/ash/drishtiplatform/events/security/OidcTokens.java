@@ -214,7 +214,7 @@ public final class OidcTokens {
 
     private RSAPublicKey key(String kid) {
         long now = clock.getAsLong();
-        // after a failed read the provider is asked again only after a pause (5 s, doubling to 5 min), whatever the tokens arriving
+        // after a failed read the provider is asked again only after a pause (5 s; doubling to 5 min once keys are held), whatever arrives
         boolean mayTry = now >= nextTryAt;
         if (mayTry && (loadedAt == 0 || now - loadedAt > settings.jwksRefreshMinutes() * 60_000L)) {
             load(now);
@@ -251,7 +251,8 @@ public final class OidcTokens {
             lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             int n = Math.min(failuresInRow, 20);
             failuresInRow = n + 1;
-            nextTryAt = now + Math.min(LONGEST_FAILURE_PAUSE_MS, FIRST_FAILURE_PAUSE_MS << n);
+            // with no key yet nobody can sign in: the pause stays the first one, so the server is back soon after the provider
+            nextTryAt = now + (loadedAt == 0 ? FIRST_FAILURE_PAUSE_MS : Math.min(LONGEST_FAILURE_PAUSE_MS, FIRST_FAILURE_PAUSE_MS << n));
         } finally {
             lock.unlock();
         }

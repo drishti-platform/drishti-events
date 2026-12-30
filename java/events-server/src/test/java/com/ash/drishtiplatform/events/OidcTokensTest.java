@@ -148,6 +148,21 @@ class OidcTokensTest {
     }
 
     @Test
+    void withNoKeyYetTheProviderIsAskedAgainAfterTheFirstPauseEveryTime() throws Exception {
+        AtomicInteger tries = new AtomicInteger();
+        OidcTokens down = new OidcTokens(SETTINGS, false, () -> now[0], uri -> {
+            tries.incrementAndGet();
+            throw new java.io.IOException("down");
+        });
+        String token = rs256(claims());
+        for (int i = 1; i <= 8; i++) {
+            assertThrows(AuthException.class, () -> down.check(token));
+            assertEquals(i, tries.get());
+            now[0] += 5_000;
+        }
+    }
+
+    @Test
     void keysInTheTokenAreNeverUsed() throws Exception {
         TestTokens attacker = new TestTokens();
         Map<String, Object> header = Map.of("alg", "RS256", "kid", "rsa1", "jku", "https://evil.test/jwks", "x5u", "https://evil.test/cert",

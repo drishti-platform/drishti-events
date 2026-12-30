@@ -18,6 +18,8 @@ package com.ash.drishtiplatform.events.transport;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.ash.drishtiplatform.events.security.KeyAttempts;
+
 /**
  * The connection counts behind the caps, each changed atomically with its check: connections not signed in yet (server-wide), signed-in
  * connections (server-wide) and signed-in connections per person. A connection holds at most one pending and one signed-in place and
@@ -26,35 +28,45 @@ import java.util.Map;
 public final class ConnectionCounts {
 
     private final int maxPending;
+    private final int maxPendingPerAddress;
     private final int maxSigned;
     private final int maxPerPerson;
     private int pending;
     private int signed;
     private final Map<String, Integer> perPerson = new HashMap<>();
+    private final Map<String, Integer> pendingPerAddress = new HashMap<>();
 
     /**
      * @param maxPending connections not signed in yet
+     * @param maxPendingPerAddress of those, the share of one client address (an IPv6 /64)
      * @param maxSigned signed-in connections
      * @param maxPerPerson signed-in connections of one person
      */
-    public ConnectionCounts(int maxPending, int maxSigned, int maxPerPerson) {
+    public ConnectionCounts(int maxPending, int maxPendingPerAddress, int maxSigned, int maxPerPerson) {
         this.maxPending = maxPending;
+        this.maxPendingPerAddress = maxPendingPerAddress;
         this.maxSigned = maxSigned;
         this.maxPerPerson = maxPerPerson;
     }
 
-    /** @return whether a place for a connection not signed in yet was taken */
-    public synchronized boolean tryPending() {
-        if (pending >= maxPending) {
+    /**
+     * @param address the client's address
+     * @return whether a place for a connection not signed in yet was taken
+     */
+    public synchronized boolean tryPending(String address) {
+        String from = KeyAttempts.key(address);
+        if (pending >= maxPending || pendingPerAddress.getOrDefault(from, 0) >= maxPendingPerAddress) {
             return false;
         }
         pending++;
+        pendingPerAddress.merge(from, 1, Integer::sum);
         return true;
     }
 
-    /** Gives a pending place back. */
-    public synchronized void releasePending() {
+    /** @param address the client's address: gives a pending place back */
+    public synchronized void releasePending(String address) {
         pending = Math.max(0, pending - 1);
+        pendingPerAddress.computeIfPresent(KeyAttempts.key(address), (k, n) -> n <= 1 ? null : n - 1);
     }
 
     /**
