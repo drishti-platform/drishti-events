@@ -20,7 +20,7 @@ commands: {build: "cd java && ./mvnw clean verify", run: "python tools/drishti_e
 consumers:
   - "applications built with Drishti Elements (the apps scope)"
   - "Drishti's console and server (joining is a setting, off by default)"
-docs: [docs/GUIDE.md, docs/API.md, docs/CONFIGURATION.md, docs/KNOWN_LIMITATIONS.md, CHANGELOG.md]
+docs: [docs/GUIDE.md, docs/API.md, docs/CONFIGURATION.md, docs/SECURITY_CHECKS.md, CHANGELOG.md]
 licence: proprietary (LICENSE)
 ---
 
@@ -72,7 +72,7 @@ python tools/drishti_events.py start                 # then: status, health, sto
 ```
 
 Then open the admin screen at `http://127.0.0.1:18501/admin/` (sign in with the value of `DRISHTI_EVENTS_ADMIN_KEY`). The
-[operators' guide](docs/GUIDE.md) covers installing, OIDC, tickets, ports, health and the admin screen; the [API reference](docs/API.md)
+[operators' guide](docs/GUIDE.md) covers installing, OIDC, tickets, connecting a Drishti console, ports, health, the admin screen and the security settings; the [API reference](docs/API.md)
 covers the protocol, the HTTP addresses and the Java client; [CONFIGURATION.md](docs/CONFIGURATION.md) lists every setting.
 
 ## Repository layout
@@ -82,7 +82,7 @@ java/events-server   the server (Spring Boot): protocol, transport, channel, sec
 java/events-client   the Java client library (JDK + Jackson)
 config/              application.yaml (the settings) and events-rules.yaml (who may publish and subscribe what)
 tools/               drishti_events.py, the operator command (standard library only)
-docs/                GUIDE, API, CONFIGURATION (generated), KNOWN_LIMITATIONS
+docs/                GUIDE, API, CONFIGURATION (generated), SECURITY_CHECKS
 ```
 
 Author: Ashutosh Sinha. Proprietary. All rights reserved (see [LICENSE](LICENSE)).

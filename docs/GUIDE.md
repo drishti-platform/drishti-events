@@ -1,8 +1,22 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE. -->
 # Drishti Events: the operators' guide
 
-Install, configure, sign-in (OIDC first, tickets second), ports, health, metrics, the audit trail and the admin screen. Every setting is
-in [CONFIGURATION.md](CONFIGURATION.md); the protocol and the HTTP addresses are in [API.md](API.md).
+Install, configure, sign-in (OIDC first, tickets second), ports, health, metrics, the audit trail, the admin screen and the security
+settings. Every setting is in [CONFIGURATION.md](CONFIGURATION.md); the protocol and the HTTP addresses are in [API.md](API.md).
+
+## What the server is
+
+Drishti Events is a separate server through which the applications one person has open tell each other what the person is doing: a
+selection, a focus, a filter, "this instrument was picked". It carries signals of at most 16 KB, never rows, views or prices; the
+receiving application loads the figures itself under its own access rules.
+
+- **Connections.** Each page (or back-end service) holds one WebSocket to `/events`, or the Server-Sent Events pair where a WebSocket
+  cannot pass. A connection signs in as a person (sections 4 and 5) or as a service (section 6), and a browser's `Origin` must belong to a
+  registered application (section 3).
+- **Topics.** `me.<rest>` is the signed-in person's own channel and `group.<name>.<rest>` a group's; anything else is refused. A publish
+  replaces the retained value of its topic and key, so a page that opens later gets the last pick. Patterns, limits and frames:
+  [API.md, Topics and channels](API.md#topics-and-channels).
+- **Rules and switches** decide who may publish and subscribe what (section 7) and whether a person shares or receives at all (section 8).
 
 ## 1. Install
 
@@ -146,7 +160,18 @@ The ticket's person is the token's `subject-claim` in the application's realm. C
 the same user id the other applications of that realm name in their tickets; otherwise one person becomes two (and a person signed in
 directly with an OIDC token is in the `oidc` realm, not in the application's).
 
-**Drishti's console** is one such application (its own settings: Drishti's ADMIN_GUIDE, "Drishti Events"). With single sign-on:
+### 5.1 Connect a Drishti console
+
+The console is one such application. Three steps:
+
+1. Register it here, as below (single sign-on shown).
+2. Set the console's `events:` block and the Drishti server's `drishti.events.client.*` keys as Drishti's ADMIN_GUIDE says, in
+   "Drishti Events: join, or stay out" (off as shipped).
+3. Start this server, then the Drishti server and console. Check: the console's top bar shows the **Events** button as connected, the
+   **Connections** tab of the admin screen (section 10) lists the person, and `python tools/drishti_events.py health` shows each
+   component.
+
+With single sign-on:
 
 ```yaml
 drishti:
@@ -241,9 +266,56 @@ The tail masks every message's data (`{"$masked": true, "reason": "tail"}`) unle
 shows people only as a short hash; opening it is audited. The page loads only its own files (the Drishti Elements grid is vendored with
 the server; see `admin/vendor/VENDOR.md`), with a strict Content-Security-Policy and no inline script.
 
+### 10.1 Test a rule
+
+The tester answers "may this sign-in publish or subscribe this topic?" from the rules in force, and names the rule that decided.
+
+**In the UI:** **Rules** tab, "May this sign-in do this?": choose the kind (person or service), give the name, roles, groups and
+application, choose publish or subscribe, enter the topic, press **Test**. The answer is *Yes* or *No* with the reason.
+
+**From the command line** (`python tools/drishti_events.py rules-check` checks the file itself, without a server). The same question over
+the admin API, with the admin key in the environment:
+
+```
+curl -s -c events.cookie -H 'Content-Type: application/json' -d "{\"key\": \"$DRISHTI_EVENTS_ADMIN_KEY\"}" \
+  http://127.0.0.1:18501/admin/api/v1/session
+curl -s -b events.cookie -H 'Content-Type: application/json' \
+  -d '{"kind": "person", "subject": "alice", "roles": "trader", "groups": "fx-desk", "action": "publish", "topic": "group.fx-desk.ctx.instrument"}' \
+  http://127.0.0.1:18501/admin/api/v1/rules/test
+```
+
+**The YAML** that answers it is `config/events-rules.yaml` (section 7). After editing it, press **Reload from the file** or wait for the
+file check.
+
 ## 11. Memory and limits
 
 The default heap is 256 MB. Messages live only in memory: per channel a replay ring of 256 messages or 2 minutes, at most 200 retained
 values, and per connection a queue of at most 500 frames or 1 MB. The limits (frame 64 KB, data 16 KB, 20 publishes a second with a burst
 of 40, 50 subscriptions, 20 connections per person, 5,000 per server, topics of at most 128 characters and 8 segments) are all settings.
 A restart forgets every value; clients resume from their retained values.
+
+## 12. Security settings
+
+The defaults are safe for one machine behind nothing; check these before a shared deployment. Each protection and the test that holds it
+is listed in [SECURITY_CHECKS.md](SECURITY_CHECKS.md).
+
+| Concern | Settings (`drishti.events.`) | What they do |
+|---|---|---|
+| TLS | `allow-insecure` (false) | `ws://` and plain http are refused unless true; true is for a demo on one machine |
+| Proxies | `trusted-proxies` (empty) | only from a listed peer are `X-Forwarded-For` (the address counted, audited and shown) and `X-Forwarded-Proto: https` (counted as TLS, and the admin cookie is then `Secure`) read (section 5); the `Forwarded` header and the PROXY protocol are not read |
+| Wrong keys | `limits.key-failures` (10), `limits.key-failure-window-seconds` (60) | one count per address across every entrance (tickets, service keys, admin sign-in); past it the address gets 429 until the window ends, even with a right key |
+| Unsigned connections | `limits.unauthenticated-connections` (200), `limits.unauthenticated-connections-per-address` (50) | connections that have not signed in are capped, with a share per address |
+| Identity tokens | `apps[].require-id-token`, `apps[].id-token-audience` | an application can get tickets only for the person of an ID token, so its key cannot name another person (section 5); give it an audience distinct from `oidc.audience`, since the two kinds of token are told apart by audience and authorised party only |
+| Signing algorithm | `oidc.*` | RS256 only, keys only from `jwks-uri` (section 4) |
+| Admin port | `admin.address` (`127.0.0.1`), `admin.key-env` | loopback unless you open it on purpose; keys are at least 32 characters or the server does not start |
+
+## 13. What it is not
+
+- **One node.** Channels, retained values and the replay window live in one server's memory; several nodes behind a load balancer do not
+  share them. One node is sized for 5,000 connections at 256 MB of heap.
+- **Not a store.** Nothing is durable except each person's SHARE and RECEIVE choices.
+- **No data checks.** Topics such as `ctx.<type>` (instrument, counterparty, book, trade, asof, filter) with an object of ids are a
+  convention; the server does not check data against a schema.
+- **Rules are edited in the file.** The admin screen shows, tests and reloads them.
+- **The live tail** is read by the admin page every two seconds over HTTP; the Elements events inspector does not attach to it. The
+  Topics tab counts messages per channel, not per topic per minute.

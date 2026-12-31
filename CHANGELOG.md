@@ -5,7 +5,7 @@
 
 The first version: a standalone server for signals between the applications of one person or one group.
 
-- Review fixes: the admin cookie is Secure behind a listed TLS proxy; past the wrong-key table every untracked address shares one count;
+- **Behind a proxy and under load.** The admin cookie is Secure behind a listed TLS proxy; past the wrong-key table every untracked address shares one count;
   one address holds only its share of the not-yet-signed-in places; replayed and retained messages obey a slow client's queue limits; a
   socket refused while opening gives its place back; the Java client reads a refusal by its status and retries a 429; with no identity
   provider key yet, the provider is asked again every 5 seconds.
