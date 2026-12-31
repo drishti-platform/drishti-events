@@ -225,6 +225,7 @@ public final class EventsClient implements AutoCloseable {
         }
         b.buildAsync(url, new Listener()).whenComplete((socket, err) -> {
             if (err != null) {
+                state(State.CLOSED); // before the future: who sees the failure sees a closed client
                 welcome.completeExceptionally(new EventsException("unreachable", String.valueOf(err.getMessage()), true));
                 lost(1006);
                 return;

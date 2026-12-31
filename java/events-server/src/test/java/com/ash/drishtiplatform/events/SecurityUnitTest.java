@@ -302,6 +302,27 @@ class SecurityUnitTest {
     }
 
     @Test
+    void oneSlash48ChangingItsSlash64IsPausedAtTheSlash48AndNobodyElseIs() {
+        long[] now = {1_000};
+        KeyAttempts a = new KeyAttempts(3, 60_000, () -> now[0]);
+        int allowed = 0;
+        for (int i = 0; i <= KeyAttempts.MAX_ADDRESSES; i++) {
+            String addr = "2001:db8:1:" + Integer.toHexString(i) + "::1";
+            if (!a.blocked(addr)) {
+                allowed++;
+                a.failed(addr);
+            }
+        }
+        assertEquals(3 * KeyAttempts.GROUP_FACTOR, allowed);
+        assertTrue(a.blocked("2001:db8:1:ffff::1"), "a /64 of that /48 never seen is paused too");
+        assertEquals(allowed, a.size(), "the /48 cannot fill the table");
+        assertTrue(!a.blocked("2001:db8:2::1"), "another /48");
+        assertTrue(!a.blocked("10.0.0.1"), "an IPv4 caller");
+        now[0] += 60_000;
+        assertTrue(!a.blocked("2001:db8:1:ffff::1"), "the window of the /48 ends too");
+    }
+
+    @Test
     void anApplicationThatRequiresIdTokensMustNameTheirAudience() {
         Map<String, String> m = new HashMap<>(Map.of("drishti.events.apps[0].id", "console", "drishti.events.apps[0].origins[0]", "https://c.test",
                 "drishti.events.apps[0].require-id-token", "true"));

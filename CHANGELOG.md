@@ -5,7 +5,7 @@
 
 The first version: a standalone server for signals between the applications of one person or one group.
 
-- **Behind a proxy and under load.** The admin cookie is Secure behind a listed TLS proxy; past the wrong-key table every untracked address shares one count;
+- **Behind a proxy and under load.** The admin cookie is Secure behind a listed TLS proxy; one IPv6 /48 cannot fill the wrong-key table;
   one address holds only its share of the not-yet-signed-in places; replayed and retained messages obey a slow client's queue limits; a
   socket refused while opening gives its place back; the Java client reads a refusal by its status and retries a 429; with no identity
   provider key yet, the provider is asked again every 5 seconds.
@@ -32,8 +32,9 @@ The first version: a standalone server for signals between the applications of o
   trail in JSON lines with no payload, token, key or ticket.
 - **Hardened before the first release.** The two ports are kept apart by the listener that accepted the connection and the routed
   path, and request paths that are not plain are refused; request bodies are limited before they are read; keys are at least 32
-  characters and wrong keys at every entrance share one count per address (an IPv6 address by its /64; a full address table never
-  pauses everyone); connections not signed in yet are capped, and every cap is taken atomically; every
+  characters and wrong keys at every entrance share one count per address (an IPv6 address by its /64, and a /48 is paused at ten times
+  the limit, so one allocation cannot fill the address table; if many networks fill it at once, the addresses it has no room for share one
+  count and are paused together); connections not signed in yet are capped, and every cap is taken atomically; every
   frame kind counts against a frame rate; a ticket names only the groups on its application's list; realm names are checked and the
   server's own realms reserved; the identity provider's key list is read up to its cap and asked again only after a pause when it
   fails; an application can get tickets for the person of an ID token (`idToken`, `require-id-token`, its own `id-token-audience`, `azp`

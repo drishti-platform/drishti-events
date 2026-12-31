@@ -133,7 +133,7 @@ for this call.
 A ticket may name only the groups on the application's `groups` list; a request naming another group is refused (400). Keys
 (application, service, admin) are at least 32 characters, or the server does not start. Ten wrong keys from one address within a minute
 (`limits.key-failures`, `limits.key-failure-window-seconds`) pause that address (429) until the minute ends. The address is the
-TCP peer (an IPv6 address counts by its /64). Behind a proxy that is not listed (below), every caller has the proxy's address, so one
+TCP peer (an IPv6 address counts by its /64; ten times as many from one /48 pause the whole /48). Behind a proxy that is not listed (below), every caller has the proxy's address, so one
 caller's wrong keys pause them all: let application back ends and services reach Events directly, or list the proxy. Browsers sign in
 with tokens, which are not counted.
 
@@ -141,7 +141,13 @@ with tokens, which are not counted.
 the TCP peer is listed, the client's address is read from `X-Forwarded-For`, from the right, past every listed address; that address is
 the one counted, written in the audit trail and shown in the admin screen. From any other peer the header is ignored, so a caller cannot
 choose the address it is counted under. A listed proxy must append the address it received the request from. The same list decides
-whether `X-Forwarded-Proto: https` counts as TLS.
+whether `X-Forwarded-Proto: https` counts as TLS, so a listed proxy must also set that header itself and never pass the client's
+value through (nginx passes it by default). For nginx, in every `location` that forwards to Events:
+
+```nginx
+proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
 
 ```yaml
 drishti:

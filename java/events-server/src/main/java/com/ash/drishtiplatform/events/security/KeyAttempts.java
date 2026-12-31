@@ -22,19 +22,25 @@ import java.util.function.LongSupplier;
 /**
  * Wrong keys per address: after {@code limit} wrong keys (application, service or admin) from one address within the window, that address
  * is refused until the window ends, even with a right key, so keys cannot be guessed at speed. The window starts at the first wrong key.
- * An IPv6 address counts by its /64 (one host usually holds a whole /64). At most {@value #MAX_ADDRESSES} addresses are tracked one by
- * one; past that, every untracked address shares one count, so filling the table (one IPv6 /48 can) does not stop the throttle. Tracked
- * addresses keep their own counts.
+ * An IPv6 address counts by its /64 (one host usually holds a whole /64), and its wrong keys also count for its /48 (one allocation
+ * holds 65,536 /64s): past {@value #GROUP_FACTOR} times the limit the whole /48 is refused, so one /48 cannot guess faster by changing
+ * /64 or fill the table. At most {@value #MAX_ADDRESSES} addresses, and as many /48s, are tracked one by one; when the address table is
+ * full all the same (many networks at once), every untracked address shares one count. Tracked addresses keep their own counts.
  */
 public final class KeyAttempts {
 
     /** The most addresses tracked one by one. */
     public static final int MAX_ADDRESSES = 10_000;
 
+    /** A /48 is refused at this many times the limit of one address. */
+    public static final int GROUP_FACTOR = 10;
+
     private final int limit;
     private final long windowMs;
     private final LongSupplier clock;
     private final Map<String, Window> byAddress = new ConcurrentHashMap<>();
+    private final Map<String, Window> byGroup = new ConcurrentHashMap<>();     // IPv6 /48s
+    private final int groupLimit;
 
     private Window overflow;                                    // guarded by this: the one count of the untracked addresses
 
@@ -50,6 +56,7 @@ public final class KeyAttempts {
         this.limit = Math.max(1, limit);
         this.windowMs = Math.max(1, windowMs);
         this.clock = clock;
+        this.groupLimit = (int) Math.min(Integer.MAX_VALUE, (long) this.limit * GROUP_FACTOR);
     }
 
     /**
@@ -57,30 +64,55 @@ public final class KeyAttempts {
      * @return whether the address is paused now (its keys are not checked)
      */
     public boolean blocked(String address) {
-        Window w = byAddress.get(key(address));
+        long now = clock.getAsLong();
+        String k = key(address);
+        String g = group(k);
+        if (g != null && over(byGroup.get(g), groupLimit, now)) {
+            return true;
+        }
+        Window w = byAddress.get(k);
         if (w == null && byAddress.size() >= MAX_ADDRESSES) {
             synchronized (this) {
                 w = overflow;
             }
         }
-        long now = clock.getAsLong();
-        return w != null && now - w.start() < windowMs && w.failures() >= limit;
+        return over(w, limit, now);
     }
 
     /** @param address the caller's address, after a wrong key */
     public void failed(String address) {
         long now = clock.getAsLong();
         String k = key(address);
-        if (!byAddress.containsKey(k) && byAddress.size() >= MAX_ADDRESSES) {
-            byAddress.values().removeIf(w -> now - w.start() >= windowMs);
-            if (byAddress.size() >= MAX_ADDRESSES) {
-                synchronized (this) {
-                    overflow = next(overflow, now);
-                }
-                return;
+        String g = group(k);
+        if (g != null) {
+            count(byGroup, g, now);
+        }
+        if (!count(byAddress, k, now)) {
+            synchronized (this) {
+                overflow = next(overflow, now);
             }
         }
-        byAddress.compute(k, (x, w) -> next(w, now));
+    }
+
+    /** Counts one failure for the key; false when the table has no room for it. */
+    private boolean count(Map<String, Window> table, String key, long now) {
+        if (!table.containsKey(key) && table.size() >= MAX_ADDRESSES) {
+            table.values().removeIf(w -> now - w.start() >= windowMs);
+            if (table.size() >= MAX_ADDRESSES) {
+                return false;
+            }
+        }
+        table.compute(key, (x, w) -> next(w, now));
+        return true;
+    }
+
+    private boolean over(Window w, int max, long now) {
+        return w != null && now - w.start() < windowMs && w.failures() >= max;
+    }
+
+    /** The /48 of an IPv6 counting key, or null for any other address. */
+    private static String group(String key) {
+        return key.endsWith("/64") ? key.substring(0, 12) + "/48" : null;
     }
 
     private Window next(Window w, long now) {
