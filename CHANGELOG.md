@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 Ashutosh Sinha <ajsinha@gmail.com>. All rights reserved. Drishti Events. Proprietary: see LICENSE. -->
 # Changelog
 
-## Unreleased (0.1.0)
+## 0.1.0 (unreleased)
 
 The first version: a standalone server for signals between the applications of one person or one group.
 
