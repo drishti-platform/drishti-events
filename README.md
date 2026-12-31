@@ -5,7 +5,7 @@ summary: >-
   A standalone server through which applications open in one person's browser, on different origins and hosts, tell each other what
   the person is doing: a selection, a focus, a filter, "instrument X picked". Signals, never bulk data. Memory first, one executable
   jar, a minimal admin screen of its own.
-status: 0.1.0 (unreleased)
+status: 0.1.0, the first release (Drishti s15)
 coordinates:
   groupId: com.ash.drishtiplatform.events
   artifacts: "drishti-events (the server jar), drishti-events-client (the Java client library)"
@@ -27,6 +27,11 @@ licence: proprietary (LICENSE)
 # Drishti Events
 
 **Signals between the applications of one person, or one group.**
+
+## Version 0.1.0
+
+The first version, part of Drishti s15. It speaks the Drishti Elements events contract v1 (Elements 5.1.0 pages use it as it is), and Drishti's console
+(framework 2.9.11.i15) can join it, off by default. It runs on its own: it needs no database, broker or other Drishti product.
 
 ## Two jobs, one way each
 
