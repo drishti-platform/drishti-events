@@ -102,7 +102,7 @@ public record EventsProperties(
             @DefaultValue("65536") int bodyBytes,
             @Doc("Open connections per server that have not signed in yet (before welcome); one more is closed at once (limit.connections).")
             @DefaultValue("200") int unauthenticatedConnections,
-            @Doc("Of those, the most one client address may hold (an IPv6 address counts by its /64), so one address cannot take every place. Clients behind a proxy not listed in trusted-proxies share one address.")
+            @Doc("Of those, the most one client address may hold (an IPv6 address counts by its /64), so one address cannot take every place. One IPv6 /48 holds at most twice this, and at most half of unauthenticated-connections (never less than one address). Clients behind a proxy not listed in trusted-proxies share one address.")
             @DefaultValue("50") int unauthenticatedConnectionsPerAddress,
             @Doc("Frames a second per connection, of every kind (hello, sub, unsub, pub, replay, auth, ping, ...); above the rate and its burst the connection is closed (limit.rate). Publishes also keep their own lower rate.")
             @DefaultValue("100") int framesPerSecond,

@@ -310,7 +310,7 @@ is listed in [SECURITY_CHECKS.md](SECURITY_CHECKS.md).
 | TLS | `allow-insecure` (false) | `ws://` and plain http are refused unless true; true is for a demo on one machine |
 | Proxies | `trusted-proxies` (empty) | only from a listed peer are `X-Forwarded-For` (the address counted, audited and shown) and `X-Forwarded-Proto: https` (counted as TLS, and the admin cookie is then `Secure`) read (section 5); the `Forwarded` header and the PROXY protocol are not read |
 | Wrong keys | `limits.key-failures` (10), `limits.key-failure-window-seconds` (60) | one count per address across every entrance (tickets, service keys, admin sign-in); past it the address gets 429 until the window ends, even with a right key |
-| Unsigned connections | `limits.unauthenticated-connections` (200), `limits.unauthenticated-connections-per-address` (50) | connections that have not signed in are capped, with a share per address |
+| Unsigned connections | `limits.unauthenticated-connections` (200), `limits.unauthenticated-connections-per-address` (50) | connections that have not signed in are capped, with a share per address; one IPv6 /48 holds at most twice that share and at most half of the places |
 | Identity tokens | `apps[].require-id-token`, `apps[].id-token-audience` | an application can get tickets only for the person of an ID token, so its key cannot name another person (section 5); give it an audience distinct from `oidc.audience`, since the two kinds of token are told apart by audience and authorised party only |
 | Signing algorithm | `oidc.*` | RS256 only, keys only from `jwks-uri` (section 4) |
 | Admin port | `admin.address` (`127.0.0.1`), `admin.key-env` | loopback unless you open it on purpose; keys are at least 32 characters or the server does not start |

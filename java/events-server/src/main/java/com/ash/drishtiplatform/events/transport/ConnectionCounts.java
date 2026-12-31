@@ -29,22 +29,26 @@ public final class ConnectionCounts {
 
     private final int maxPending;
     private final int maxPendingPerAddress;
+    private final int maxPendingPerGroup;
     private final int maxSigned;
     private final int maxPerPerson;
     private int pending;
     private int signed;
     private final Map<String, Integer> perPerson = new HashMap<>();
     private final Map<String, Integer> pendingPerAddress = new HashMap<>();
+    private final Map<String, Integer> pendingPerGroup = new HashMap<>();       // IPv6 /48s
 
     /**
      * @param maxPending connections not signed in yet
-     * @param maxPendingPerAddress of those, the share of one client address (an IPv6 /64)
+     * @param maxPendingPerAddress of those, the share of one client address (an IPv6 /64); one IPv6 /48 holds at most twice this, and at
+     *        most half of maxPending, but never less than one address
      * @param maxSigned signed-in connections
      * @param maxPerPerson signed-in connections of one person
      */
     public ConnectionCounts(int maxPending, int maxPendingPerAddress, int maxSigned, int maxPerPerson) {
         this.maxPending = maxPending;
         this.maxPendingPerAddress = maxPendingPerAddress;
+        this.maxPendingPerGroup = (int) Math.max(maxPendingPerAddress, Math.min(2L * maxPendingPerAddress, maxPending / 2));
         this.maxSigned = maxSigned;
         this.maxPerPerson = maxPerPerson;
     }
@@ -55,18 +59,28 @@ public final class ConnectionCounts {
      */
     public synchronized boolean tryPending(String address) {
         String from = KeyAttempts.key(address);
-        if (pending >= maxPending || pendingPerAddress.getOrDefault(from, 0) >= maxPendingPerAddress) {
+        String group = KeyAttempts.group(from);
+        if (pending >= maxPending || pendingPerAddress.getOrDefault(from, 0) >= maxPendingPerAddress
+                || group != null && pendingPerGroup.getOrDefault(group, 0) >= maxPendingPerGroup) {
             return false;
         }
         pending++;
         pendingPerAddress.merge(from, 1, Integer::sum);
+        if (group != null) {
+            pendingPerGroup.merge(group, 1, Integer::sum);
+        }
         return true;
     }
 
     /** @param address the client's address: gives a pending place back */
     public synchronized void releasePending(String address) {
         pending = Math.max(0, pending - 1);
-        pendingPerAddress.computeIfPresent(KeyAttempts.key(address), (k, n) -> n <= 1 ? null : n - 1);
+        String from = KeyAttempts.key(address);
+        pendingPerAddress.computeIfPresent(from, (k, n) -> n <= 1 ? null : n - 1);
+        String group = KeyAttempts.group(from);
+        if (group != null) {
+            pendingPerGroup.computeIfPresent(group, (k, n) -> n <= 1 ? null : n - 1);
+        }
     }
 
     /**

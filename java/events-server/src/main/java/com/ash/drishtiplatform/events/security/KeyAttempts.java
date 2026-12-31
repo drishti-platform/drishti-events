@@ -110,8 +110,11 @@ public final class KeyAttempts {
         return w != null && now - w.start() < windowMs && w.failures() >= max;
     }
 
-    /** The /48 of an IPv6 counting key, or null for any other address. */
-    private static String group(String key) {
+    /**
+     * @param key a counting key ({@link #key})
+     * @return the /48 of an IPv6 counting key, or null for any other address
+     */
+    public static String group(String key) {
         return key.endsWith("/64") ? key.substring(0, 12) + "/48" : null;
     }
 

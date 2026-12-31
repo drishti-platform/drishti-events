@@ -290,6 +290,23 @@ class SecurityUnitTest {
     }
 
     @Test
+    void oneSlash48ChangingItsSlash64DoesNotTakeEveryPendingPlace() {
+        ConnectionCounts counts = new ConnectionCounts(200, 50, 100, 10);
+        int taken = 0;
+        for (int i = 0; i < 1_000; i++) {
+            if (counts.tryPending("2001:db8:1:" + Integer.toHexString(i) + "::1")) {
+                taken++;
+            }
+        }
+        assertEquals(100, taken, "half of the places");
+        assertTrue(counts.tryPending("2001:db8:2::1"), "another /48 still signs in");
+        assertTrue(counts.tryPending("10.0.0.1"), "and an IPv4 caller");
+        counts.releasePending("2001:db8:1:0::1");
+        assertTrue(counts.tryPending("2001:db8:1:ffff::1"), "a place given back is free for the /48 again");
+        assertTrue(!counts.tryPending("2001:db8:1:fffe::1"));
+    }
+
+    @Test
     void ipv6AddressesAreCountedPerSlash64() {
         KeyAttempts a = new KeyAttempts(3, 60_000, () -> 1_000);
         a.failed("2001:db8:1:2::1");

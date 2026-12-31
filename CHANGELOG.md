@@ -6,7 +6,7 @@
 The first version: a standalone server for signals between the applications of one person or one group.
 
 - **Behind a proxy and under load.** The admin cookie is Secure behind a listed TLS proxy; one IPv6 /48 cannot fill the wrong-key table;
-  one address holds only its share of the not-yet-signed-in places; replayed and retained messages obey a slow client's queue limits; a
+  one address, and one IPv6 /48, holds only its share of the not-yet-signed-in places; replayed and retained messages obey a slow client's queue limits; a
   socket refused while opening gives its place back; the Java client reads a refusal by its status and retries a 429; with no identity
   provider key yet, the provider is asked again every 5 seconds.
 - **Applications of one person tell each other what the person is doing.** A WebSocket at `/events` speaking the Drishti Elements
